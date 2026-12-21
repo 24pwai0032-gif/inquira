@@ -83,3 +83,38 @@ the primary key.
 **D19. Structured output mode chosen per model in Phase 1.** Groq's strict `json_schema` mode wants every
 field required and no defaults, and may reject `ge`/`le`. Several spec schemas use defaults. Phase 1 tests
 the real models and picks strict mode or `json_mode` plus Pydantic validation and one retry.
+*Outcome:* every model gets `response_format` `json_schema` (not strict, `$ref`s inlined), which all
+three models accepted in the real runs. If Groq ever rejects a schema, that model switches to
+`json_object` with the schema in the prompt. Pydantic always validates, and a failure gets one retry
+with the validation error shown to the model.
+
+**D22. Writer output kept whole in `draft`.** The spec's `draft_sections` drops the title and summary,
+which the Citation Agent and the report need. The Writer also writes `draft` (`WriterOutput`), and
+`draft_sections` stays for the spec's consumers.
+
+**D23. Search results are cached too.** `search_cache(key, provider, response, created_at)` next to
+`llm_cache`, keyed by provider + query + depth, so a rerun spends no Tavily credits. Shared search code
+lives in `tools/search.py` (Tavily first, DuckDuckGo when Tavily fails), with `tools/types.py`
+(`RawResult`) and `tools/urls.py` (URL normalising, temporary source IDs). `services/container.py`
+builds the settings, LLM service, search service and usage tracker once and passes them through the
+run config, so tests can swap in fakes.
+
+**D24. Spill-over to the fallback model.** Gate run 1 showed the three Web Researchers queuing on Qwen
+(about 25 s of waiting). Now, when the agent's own model would make it wait more than 15 s and the
+fallback model is free right now, the call goes to the fallback. Quick runs dropped from 42 s to 15 s
+with the same number of requests. The agent-to-tier table stays as the spec says; this only changes
+where a call goes when its model is busy.
+
+**D25. Output tokens per minute (OTPM).** Qwen on Groq allows only 1,000 output tokens a minute, a limit
+Groq shows only in a 429. The limiter tracks it (`OTPM_*` settings, 0 = none), `max_tokens` is capped
+to fit, and a 429 that names an OTPM limit teaches the limiter the number. "Request too large" 429s
+go straight to the fallback instead of being retried with backoff.
+
+**D26. House style enforced in code as well as prompts.** gpt-oss writes em dashes, non-breaking hyphens
+(U+2011) and narrow spaces (U+202F) even when asked not to. The Writer prompt forbids em dashes, and
+`clean_text()` in `agents/base.py` replaces them in Planner and Writer output (em dash to a comma,
+U+2011 to `-`, odd spaces to normal ones). A bullet list written on one line is split back into lines.
+Source titles are left as the publisher wrote them.
+
+**D27. Provider errors are trimmed.** Groq's 429 text includes the organization ID and an upgrade
+link. `provider_message()` removes both before the text can reach warnings, logs or the UI.

@@ -5,7 +5,7 @@ Reads clarified_goal and depth. Writes plan. The plan review interrupt arrives i
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan
+from app.agents.base import AgentSpan, clean_model
 from app.core.config import SUB_QUESTIONS_BY_DEPTH
 from app.graph.state import ResearchState
 from app.schemas.agents import ClarifiedGoal, OutlineSection, ResearchPlan
@@ -58,7 +58,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             ResearchPlan,
             {"clarified_goal": goal_text(state["clarified_goal"]), "depth": depth},
         )
-        plan = normalise_plan(plan, SUB_QUESTIONS_BY_DEPTH[depth])
+        plan = normalise_plan(clean_model(plan), SUB_QUESTIONS_BY_DEPTH[depth])
         span.log(
             f"Planned {len(plan.sub_questions)} sub-questions and {len(plan.outline)} sections"
         )

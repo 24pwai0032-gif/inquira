@@ -1,0 +1,26 @@
+flowchart TD
+    A["Agent calls LLMService.structured(schema, prompt)"] --> B{"Prompt under MAX_PROMPT_TOKENS?"}
+    B -- no --> X1["Agent error: trim the inputs"]
+    B -- yes --> C{"Same model, prompt and schema in llm_cache?"}
+    C -- yes --> R["Validated result, zero API calls"]
+    C -- no --> D["Route 1: the agent's tier model"]
+    D --> E{"Requests left today?"}
+    E -- no --> F["Route 2: fallback tier model"]
+    E -- yes --> S{"Wait over 15 s here, fallback free now?"}
+    S -- "yes: spill over (D24)" --> F
+    S -- no --> G["Fit max_tokens to tokens/min and output tokens/min"]
+    F --> G
+    G --> H["Limiter waits until RPM, TPM and OTPM windows have room"]
+    H --> I["Groq chat call (json_schema response format)"]
+    I -- "200" --> J["Settle real tokens, add to model_usage"]
+    J --> K{"Pydantic validates?"}
+    K -- yes --> L["Store in llm_cache"] --> R
+    K -- "no, first time" --> M["Retry once with the validation error"] --> D
+    K -- "no, second time" --> X2["Agent error: invalid output"]
+    I -- "429 names an OTPM limit" --> N["Learn the limit, resize, send again"] --> G
+    I -- "429 request too large" --> F
+    I -- "429 rate limited" --> O{"Retry-after under 60 s and under 3 retries?"}
+    O -- yes --> P["Wait, then retry"] --> H
+    O -- no --> F
+    I -- "400 schema rejected" --> Q["Switch this model to json_object"] --> G
+    F -. "fallback also failed" .-> X3["Agent error with both reasons"]

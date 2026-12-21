@@ -66,7 +66,7 @@ def get_deps(config: RunnableConfig) -> Deps:
         raise AgentError("runner", "deps missing from the run config") from exc
 
 
-_EM_DASH = re.compile(r"\s*[\u2014\u2015]\s*")
+_EM_DASH = re.compile(r"[ \t]*[\u2014\u2015][ \t]*")
 
 
 def clean_text(text: str) -> str:
@@ -76,8 +76,23 @@ def clean_text(text: str) -> str:
     last two can also be missing from PDF fonts.
     """
     text = text.replace("\u2011", "-").replace("\u2010", "-")
-    text = text.replace("\u202f", " ").replace("\u00a0", " ")
-    return _EM_DASH.sub(", ", text)
+    text = text.replace("\u202f%", "%").replace("\u202f", " ").replace("\u00a0", " ")
+    return _EM_DASH.sub(", ", text).replace(", \n", ",\n")
+
+
+def clean_model[M: BaseModel](model: M) -> M:
+    """clean_text() on every string inside an agent's output (for fully LLM-written models)."""
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            return clean_text(value)
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    return type(model).model_validate(walk(model.model_dump()))
 
 
 def truncate(text: str, limit: int) -> str:

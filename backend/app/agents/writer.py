@@ -6,6 +6,8 @@
 Writes draft (title, summary, sections: D22), draft_sections and revision.
 """
 
+import re
+
 from langchain_core.runnables import RunnableConfig
 
 from app.agents.base import AgentSpan, clean_text, get_deps, render_prompt, truncate
@@ -16,6 +18,19 @@ from app.services.llm import estimate_tokens
 AGENT = "writer"
 SPLIT_AFTER_SECTIONS = 4
 CLAIM_CHARS = 350
+
+
+_INLINE_BULLET = re.compile(r"(?<=[.!?\])]) - (?=\S)")
+
+
+def tidy_markdown(text: str) -> str:
+    """House style, plus a backstop for a bullet list the model wrote on a single line."""
+    lines = []
+    for line in clean_text(text).split("\n"):
+        if line.lstrip().startswith("- "):
+            line = _INLINE_BULLET.sub("\n- ", line)
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def outline_text(outline: list[OutlineSection]) -> str:
@@ -120,7 +135,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             title=clean_text(draft.title),
             summary=clean_text(draft.summary),
             sections=[
-                DraftSection(title=clean_text(s.title), markdown=clean_text(s.markdown))
+                DraftSection(title=clean_text(s.title), markdown=tidy_markdown(s.markdown))
                 for s in draft.sections
             ],
         )

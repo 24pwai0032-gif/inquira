@@ -19,7 +19,7 @@ Write the report title, a summary, and one section per outline item.
 - Word weak claims carefully: "some evidence suggests", "one study reports".
 - Where sources disagree, say so and cite both sides.
 - Summary: 3 to 5 sentences answering the goal directly, with markers.
-- Sections: 120 to 300 words each, short paragraphs, plain language for the stated audience. Use a short bullet list only for parallel items.
+- Sections: 120 to 300 words each, short paragraphs, plain language for the stated audience. Use a short bullet list only for parallel items, one item per line.
 - When fixes are given, rewrite only the listed sections and apply every fix.
 
 # Output

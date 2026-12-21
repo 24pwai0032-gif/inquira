@@ -237,3 +237,20 @@ async def test_no_spill_when_the_fallback_is_busy_too(setup) -> None:
     await ask(llm, agent="planner", user="c")
     assert [r.model for r in client.requests][-1] == "openai/gpt-oss-120b"
     assert clock.sleeps and clock.sleeps[-1] == pytest.approx(60.05, abs=0.1)
+
+
+def test_provider_message_drops_account_details() -> None:
+    from app.services.llm import provider_message
+
+    class Err(Exception):
+        body = {
+            "error": {
+                "message": "Request too large for model `qwen/qwen3.8-27b` in organization "
+                "`org_123` service tier `on_demand` on output tokens per minute (OTPM): "
+                "Limit 1000, Requested 1148. Need more tokens? Upgrade to Dev Tier at https://x"
+            }
+        }
+
+    text = provider_message(Err())
+    assert "org_" not in text and "Upgrade" not in text and "https" not in text
+    assert text.endswith("(OTPM): Limit 1000, Requested 1148.")

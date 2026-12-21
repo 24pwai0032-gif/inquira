@@ -70,3 +70,9 @@ erDiagram
         json response
         datetime created_at
     }
+    SEARCH_CACHE {
+        string key PK "sha256 of provider, query, depth"
+        string provider
+        json response
+        datetime created_at
+    }

@@ -26,5 +26,35 @@ def test_clean_text_removes_em_dashes_and_odd_spaces() -> None:
     from app.agents.base import clean_text
 
     text = "AI\u2011driven tutors \u2014 like Maya\u2014help 86\u202f% of users"
-    assert clean_text(text) == "AI-driven tutors, like Maya, help 86 % of users"
+    assert clean_text(text) == "AI-driven tutors, like Maya, help 86% of users"
     assert clean_text("2019\u20132023") == "2019\u20132023"  # en dash in ranges stays
+
+
+def test_clean_text_keeps_line_breaks_and_percent_signs() -> None:
+    from app.agents.base import clean_text
+
+    assert clean_text("first \u2014\n\nsecond") == "first,\n\nsecond"
+    assert clean_text("below 5\u202f%") == "below 5%"
+
+
+def test_clean_model_cleans_every_string() -> None:
+    from app.agents.base import clean_model
+    from app.schemas.agents import OutlineSection
+
+    sec = clean_model(
+        OutlineSection(title="AI\u2011led", purpose="a \u2014 b", sub_question_ids=["Q1"])
+    )
+    assert (sec.title, sec.purpose, sec.sub_question_ids) == ("AI-led", "a, b", ["Q1"])
+
+
+def test_writer_splits_a_bullet_list_written_on_one_line() -> None:
+    from app.agents.writer import tidy_markdown
+
+    text = (
+        "Intro.\n\n- Choose **RAG** when data changes [S3]. - Choose **tuning** when static [S1]."
+    )
+    assert tidy_markdown(text).splitlines()[-2:] == [
+        "- Choose **RAG** when data changes [S3].",
+        "- Choose **tuning** when static [S1].",
+    ]
+    assert tidy_markdown("Costs - like GPUs - add up.") == "Costs - like GPUs - add up."

@@ -19,14 +19,14 @@ Open question: the actual pitch date, which decides how much stretch work fits.
 
 ## Phase 1: Core pipeline in the terminal (week 1)
 
-- [ ] `schemas/agents.py` with all models from `04-agents.md`
-- [ ] `services/llm.py`: model factory per tier, per-model rate limiter (RPM + TPM), 429 retry, fallback tier
-- [ ] `services/cache.py` and `services/usage.py` with SQLite tables
-- [ ] `agents/base.py`: prompt loading, structured output, validate + one retry, token logging
-- [ ] `tools/tavily.py` and `tools/duckduckgo.py` with a shared `search(query, depth) -> list[RawResult]`
-- [ ] `graph/state.py` and a minimal graph: Planner → Web Researcher (fan-out with `Send`) → Writer
-- [ ] `app/cli.py`: run a question, print the plan, the sources and the report in the terminal
-- [ ] Measure real LLM calls and time for a Quick run; update the budget table in `05-free-tier-groq.md`
+- [x] `schemas/agents.py` with all models from `04-agents.md`
+- [x] `services/llm.py`: model factory per tier, per-model rate limiter (RPM + TPM), 429 retry, fallback tier
+- [x] `services/cache.py` and `services/usage.py` with SQLite tables
+- [x] `agents/base.py`: prompt loading, structured output, validate + one retry, token logging
+- [x] `tools/tavily.py` and `tools/duckduckgo.py` with a shared `search(query, depth) -> list[RawResult]`
+- [x] `graph/state.py` and a minimal graph: Planner → Web Researcher (fan-out with `Send`) → Writer
+- [x] `app/cli.py`: run a question, print the plan, the sources and the report in the terminal
+- [x] Measure real LLM calls and time for a Quick run; update the budget table in `05-free-tier-groq.md`
 
 **Gate:** 3 test questions give readable reports in the terminal, no rate-limit crash, calls per Quick run measured.
 

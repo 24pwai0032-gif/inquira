@@ -194,10 +194,10 @@ class GroqClient:
         try:
             msg = await self._chat(request.model).ainvoke(request.messages, **kwargs)
         except groq.RateLimitError as exc:
-            raise RateLimited(str(exc), _retry_after(exc.response.headers)) from exc
+            raise RateLimited(provider_message(exc), _retry_after(exc.response.headers)) from exc
         except groq.BadRequestError as exc:
             body = _error_body(exc)
-            text = str(body.get("message", exc))
+            text = provider_message(exc)
             if body.get("code") == "json_validate_failed":
                 raise OutputRejected(text, body.get("failed_generation")) from exc
             if "response_format" in text or "json_schema" in text or "schema" in text.lower():
@@ -205,10 +205,10 @@ class GroqClient:
             raise LLMCallFailed(f"Groq rejected the request: {text}") from exc
         except groq.APIStatusError as exc:
             if exc.status_code == 413:
-                raise RequestTooLarge(str(exc)) from exc
+                raise RequestTooLarge(provider_message(exc)) from exc
             if exc.status_code >= 500:
-                raise TransientError(str(exc)) from exc
-            raise LLMCallFailed(f"Groq error {exc.status_code}: {exc}") from exc
+                raise TransientError(provider_message(exc)) from exc
+            raise LLMCallFailed(f"Groq error {exc.status_code}: {provider_message(exc)}") from exc
         except (groq.APIConnectionError, groq.APITimeoutError) as exc:
             raise TransientError(str(exc)) from exc
 
@@ -223,6 +223,15 @@ def _retry_after(headers: Any) -> float | None:
         return float(value) if value is not None else None
     except ValueError:
         return None
+
+
+def provider_message(exc: Any) -> str:
+    """The provider's error text without account details or sales links (it can reach the UI)."""
+    text = str(_error_body(exc).get("message") or exc)
+    text = re.sub(r" in organization `[^`]*`", "", text)
+    text = re.sub(r" service tier `[^`]*`", "", text)
+    text = re.sub(r"\s*(Need more tokens\?|Upgrade to).*$", "", text, flags=re.S)
+    return text.strip()
 
 
 def _error_body(exc: Any) -> dict[str, Any]:

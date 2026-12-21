@@ -15,13 +15,26 @@ Groq's rate limits page lists, for example, these limits per model:
 - The page does not clearly say whether these are Free or Developer plan numbers. **Check the Limits page in your own Groq console** and put the real numbers in `.env`. The code must read limits from config, never hard-code them.
 - Model IDs change. Copy exact IDs from the console.
 
+**Measured on this project's key (2026-12-21).** From Groq's response headers and 429 messages:
+
+| Model | Tier | Requests/day | Tokens/min | Output tokens/min |
+| --- | --- | --- | --- | --- |
+| openai/gpt-oss-120b | large | 100 | 8,000 | not limited separately |
+| openai/gpt-oss-20b | medium | 100 | 8,000 | not limited separately |
+| qwen/qwen3.8-27b | small | 100 | 8,000 | **1,000** |
+
+Some models also cap **output tokens per minute** (OTPM). Groq only reveals it in a 429 ("Request too
+large ... (OTPM): Limit 1000"). Set it as `OTPM_LARGE`, `OTPM_MEDIUM`, `OTPM_SMALL` (0 means no separate
+limit). When a 429 names an OTPM limit the code adopts it for the rest of the process and warns you to
+put it in `.env`.
+
 ## Model routing by tier
 
 | Tier | Env var | Example model (confirm in console) | Agents |
 | --- | --- | --- | --- |
 | Large | `MODEL_LARGE` | openai/gpt-oss-120b | Planner, Analyst, Writer, Reviewer |
 | Medium | `MODEL_MEDIUM` | openai/gpt-oss-20b or a Qwen model | Clarifier, Fact-Checker, Citation Agent, Supervisor |
-| Small | `MODEL_SMALL` | a small fast Llama model, such as llama-3.1-8b-instant if your console lists it | Web Researcher, Paper Researcher, Source Evaluator |
+| Small | `MODEL_SMALL` | qwen/qwen3.8-27b (llama-3.1-8b-instant is no longer offered, see DECISIONS D20) | Web Researcher, Paper Researcher, Source Evaluator |
 
 Each model has its own daily budget, so three tiers give roughly three times the runs per day of putting every agent on one model. Mapping lives in `app/core/config.py`:
 
@@ -35,7 +48,22 @@ AGENT_TIER = {
 FALLBACK_TIER = {"large": "medium", "medium": "small", "small": "medium"}
 ```
 
-## Request budget per run (planning estimate, measure in Phase 1)
+## Request budget per run
+
+**Measured in Phase 1** (Planner, 3 Web Researchers, Source Evaluator in code, Writer; no Fact-Checker,
+Citation Agent or Reviewer yet), three real Quick runs on 2026-12-21:
+
+| Run | LLM calls | Tokens | Tavily credits | Time | Requests by model |
+| --- | --- | --- | --- | --- | --- |
+| AI tutors in Pakistan | 5 | 7,944 | 9 | 42.1 s | 120b: 2, qwen: 2, 20b: 1 (before the OTPM fix) |
+| RAG vs fine-tuning | 5 | 9,798 | 12 | 15.0 s | 120b: 2, qwen: 1, 20b: 2 |
+| Intermittent fasting | 5 | 9,601 | 12 | 15.2 s | 120b: 2, qwen: 1, 20b: 2 |
+
+So a Phase 1 Quick run is 5 calls and about 10K tokens. Tokens are the tighter limit, not requests:
+two researchers on Qwen in one minute already fill its 1,000 output tokens/min, which is why the third
+spills over to the medium model (rule 10).
+
+**Planning estimate for the full team** (to re-measure at the end of Phase 2):
 
 | Depth | Sub-questions | LLM calls per run |
 | --- | --- | --- |
@@ -47,8 +75,8 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 
 ## Implementation rules (`backend/app/services/llm.py`)
 
-1. **Per-model rate limiter.** A sliding-window limiter per model that tracks requests/min and tokens/min. Before each call, estimate tokens (prompt chars / 4 + max output tokens) and wait until both windows have room.
-2. **429 handling.** On HTTP 429, read the `retry-after` header if present, wait, retry up to 3 times with backoff. Then try the fallback tier's model once. Then fail the agent with a clear message.
+1. **Per-model rate limiter.** A sliding-window limiter per model that tracks requests/min, tokens/min and, where set, output tokens/min. Before each call, estimate tokens (prompt chars / 4 + max output tokens), shrink `max_tokens` so the call fits the per-minute caps, and wait until every window has room.
+2. **429 handling.** On HTTP 429, read the `retry-after` header if present, wait, retry up to 3 times with backoff. Then try the fallback tier's model once. Then fail the agent with a clear message. A 429 that says "Request too large" is never retried as is: if it names an OTPM limit the call is resized and sent again at once, otherwise it goes straight to the fallback model. Error text shown to users has account IDs and upgrade links removed.
 3. **Daily counter.** Table `model_usage(model, date, requests, tokens)`. Increment after each call. `GET /api/usage` returns today's usage and estimated runs left per depth.
 4. **Small context.** Researchers pass trimmed snippets (max about 600 characters per source), never whole pages. Writer splits long reports into two calls. Every prompt is checked against `MAX_PROMPT_TOKENS` (default 5,000 for an 8K TPM model) before sending.
 5. **Structured output.** Use `ChatGroq(...).with_structured_output(Schema, method="json_schema")` where the model supports strict JSON schema; otherwise `method="json_mode"` plus Pydantic validation and one retry. Groq's docs note that streaming and tool use are not supported together with structured outputs, which is another reason we don't use LLM tool calling.
@@ -56,6 +84,7 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 7. **Replay mode.** `REPLAY_MODE=true` or `?replay=<run_id>` streams a stored run's events with original timing. Zero API calls. This is the safe path for the live pitch.
 8. **Concurrency.** `MAX_PARALLEL_AGENTS=2` by default (pass as `max_concurrency` in the LangGraph run config). Raise only if your limits allow.
 9. **Temperature.** 0.2 for all agents except Writer (0.4).
+10. **Spill-over.** If the agent's model would make it wait more than `SPILL_OVER_WAIT_S` (15 s) and the fallback model has room right now (and requests left today), the call goes to the fallback model with a warning instead of waiting.
 
 ## Other free services
 

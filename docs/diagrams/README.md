@@ -10,6 +10,7 @@ Mermaid sources (`.mmd`) with rendered PNGs. The sources are the truth: edit the
 | 4 | [Run status](04-run-status.png) | The `status` values a run moves through (`docs/08-api-and-data.md`) |
 | 5 | [Run sequence](05-run-sequence.png) | One run end to end: REST calls, SSE events, pauses and resumes |
 | 6 | [Data model](06-data-model.png) | SQLite tables (SQLModel) |
+| 7 | [LLM call](07-llm-call.png) | One agent LLM call: cache, routing, spill-over, limits, 429 handling, validation retry |
 
 The agent graph includes two choices from [DECISIONS.md](../DECISIONS.md): the human pauses are separate
 nodes (D15), and source IDs are unique per run, so `source` has a composite key (D18).
