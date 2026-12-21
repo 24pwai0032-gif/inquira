@@ -12,7 +12,7 @@ import re
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, get_deps, truncate
+from app.agents.base import AgentSpan, get_deps, plural, truncate
 from app.core.config import PAPERS_PER_SUB_QUESTION, SNIPPET_CHARS
 from app.graph.state import PaperResearchTask
 from app.schemas.agents import Finding, ResearcherOutput, Source, SubQuestion
@@ -105,7 +105,7 @@ async def run(task: PaperResearchTask, config: RunnableConfig) -> dict:
                     "domain": s.publisher,
                 },
             )
-        span.log(f"Found {len(sources)} papers for {len(subs)} sub-questions")
+        span.log(f"Found {plural(len(sources), 'paper')} for {plural(len(subs), 'sub-question')}")
         if not sources:
             span.warn("No papers found")
             return {"findings": [], "sources": [], **span.bookkeeping()}
@@ -120,5 +120,6 @@ async def run(task: PaperResearchTask, config: RunnableConfig) -> dict:
         findings = keep_valid(out.findings, {sq.id for sq in subs}, {s.id for s in sources})
         if dropped := len(out.findings) - len(findings):
             span.warn(f"Dropped {dropped} findings with unknown paper or sub-question ids")
-        span.log(f"Pulled {len(findings)} findings from {len(sources)} abstracts")
+        pulled = plural(len(findings), "finding")
+        span.log(f"Pulled {pulled} from {plural(len(sources), 'abstract')}")
     return {"findings": findings, "sources": sources, **span.bookkeeping()}

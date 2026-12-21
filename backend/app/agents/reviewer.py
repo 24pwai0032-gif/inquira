@@ -9,7 +9,7 @@ from statistics import fmean
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, clean_text, get_deps, truncate
+from app.agents.base import AgentSpan, clean_text, get_deps, plural, truncate
 from app.graph.state import ResearchState
 from app.schemas.agents import Review
 from app.services.export import to_markdown
@@ -56,5 +56,5 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             scores=review.scores.model_dump(),
         )
         verdict = "passed" if review.passed else "needs work"
-        span.log(f"Score {review.overall:.2f} ({verdict}), {len(review.fixes)} fixes")
+        span.log(f"Score {review.overall:.2f} ({verdict}), {plural(len(review.fixes), 'fix')}")
     return {"review": review, **span.bookkeeping()}

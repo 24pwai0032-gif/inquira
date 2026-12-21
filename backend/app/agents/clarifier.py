@@ -12,7 +12,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
 
-from app.agents.base import AgentSpan, clean_model, clean_text
+from app.agents.base import AgentSpan, clean_model, clean_text, plural
 from app.graph.state import ResearchState
 from app.schemas.agents import ClarifiedGoal, ClarifierOutput
 
@@ -61,7 +61,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         if out.needs_clarification and questions and answers is None and not auto:
             questions = [clean_text(q) for q in questions]
             span.event("clarify_needed", questions=questions)
-            span.log(f"Asked {len(questions)} short questions before planning")
+            span.log(f"Asked {plural(len(questions), 'short question')} before planning")
             return {"clarifying_questions": questions, **span.bookkeeping()}
 
         if out.clarified_goal is None:

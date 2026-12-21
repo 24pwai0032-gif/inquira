@@ -10,7 +10,7 @@ import re
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, clean_text, get_deps, render_prompt, truncate
+from app.agents.base import AgentSpan, clean_text, get_deps, plural, render_prompt, truncate
 from app.graph.state import ResearchState
 from app.schemas.agents import DraftSection, OutlineSection, Review, VerifiedClaim, WriterOutput
 from app.services.llm import estimate_tokens
@@ -146,7 +146,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         )
         for section in draft.sections:
             span.event("section_written", title=section.title)
-        span.log(f"Draft has {len(draft.sections)} sections")
+        span.log(f"Draft has {plural(len(draft.sections), 'section')}")
     return {
         "draft": draft,
         "draft_sections": draft.sections,

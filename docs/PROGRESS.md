@@ -2,6 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
+## 2026-12-21 · Phase 4 (frontend) · gate passed (friend test still to do)
+
+- **Done:** night theme with one amber accent, Newsreader serif for reports; `lib/` (agents, types, api, sse, store, pure run-state reducer); landing with a looping replay; new research page (depth chips with times and runs left, audience, APA/IEEE); run page (clarify chips, editable plan review, fixed-position agent graph with parallel researchers and loop flashes, activity feed, sources panel, phase bar, cost meter, stop, replay with "Play again"); report page (contents, score card, citation hover cards, weak badges, references, PDF/DOCX/Markdown, how it was made); library; loading, empty, error and 404 states. Frontend README and diagram 8.
+- **Tested:** 12 vitest tests on the reducer (one against a real 202-event run), 184 backend tests, lint, types and `pnpm build` clean. Screenshots checked at 1366×768 and 1920×1080 for every page. Gate: 1 real Quick run driven through the UI by `scripts/drive-run.mjs` (typed the question, tapped suggested answers, approved the plan, opened the report, downloaded all three exports); review 0.82, 27 sources, 37 citations; its replay used 0 API calls.
+- **Next:** the "non-technical friend runs a Quick report" check is for a person to do. Then Phase 5: evals, Dockerfile and deploy notes, demo replays, README.
+- **Problems:** the gate run found a real bug: after the clarifying answers, the questions came back instead of the plan review (fixed with `pauseForm`, D49, regression test). Screenshots found: a replay speed over 20 left the page waiting forever (speed is now capped and a lost stream shows "Reload"), `Date.now()` during prerender, names cut off in graph nodes, loop labels clipped, raw HTML in a search title, a 5-source citation card taller than the screen. All fixed (D45 to D51). The run's feed clock shows a 10 minute gap from the stuck pause, so Phase 5 should record fresh demo replays.
+- **Real Groq calls:** 22 (gpt-oss-120b 5, gpt-oss-20b 14, qwen 3), one run. Tavily credits: 18. Paper Researcher pulled 5 findings, which confirms the Qwen cache-key fix (D39) in a real run.
+
 ## 2026-12-21 · Phase 3 (API and live stream) · gate passed
 
 - **Done:** run, source, claim, report and event tables; `RunManager` (one task per run, events stored then streamed, resume and cancel); all 12 endpoints from `08-api-and-data.md`; SSE with stored events first and `Last-Event-ID`; quota check (429 with runs left); Markdown, PDF and DOCX exports; replay stream; paused runs survive a restart. API reference in `docs/api/`, run sequence diagram updated.
@@ -40,3 +48,4 @@ Newest note on top. Each note: what's done, what was tested, what's next, proble
 | 1 | 15 | 33 |
 | 2 | 60 | 42 |
 | 3 | 65 | 40 |
+| 4 | 22 | 18 |

@@ -31,13 +31,13 @@ The look is **"research lab at night"**: a dark, calm interface where the agent 
 
 **a. Clarify:** Clarifier questions as cards with quick-reply chips and a free text box. "Continue" posts answers.
 
-**b. Plan review:** brief at the top; sub-questions as editable cards (edit text, delete, add, toggle "papers"); outline as a reorderable list. Buttons: "Approve and start research", "Regenerate plan".
+**b. Plan review:** brief at the top; sub-questions as editable cards (edit text, delete, add, toggle "papers"); outline as a reorderable list. Button: "Approve and start research". (A "Regenerate plan" button is left out for now: there is no endpoint for it, and editing the cards covers the same need without another large-model call. See D47.)
 
 **c. Live run (the pitch screen):**
 - Top: phase progress bar: Plan · Research · Analyse · Write · Review.
 - Left (40%): React Flow agent graph laid out like `03-architecture.md`. Parallel researchers appear as stacked nodes ("Web Researcher ×3"). Node states: idle (dim), working (pulsing accent ring), done (check), error (red). Loop edges animate backwards when a loop fires.
 - Middle (35%): activity feed. Each line: agent icon, agent name, message, time. Example: "Web Researcher Q2 · Found 6 sources on AI tutoring pilots".
-- Right (25%): sources panel. Cards with favicon, title, domain, web/paper tag, credibility bar. Dropped sources fade to 40%.
+- Right (25%): sources panel. Cards with a letter tile for the domain (a document icon for papers), title, domain, web/paper tag, credibility bar. Kept sources sort above dropped ones once they are scored. Letter tiles instead of favicons: the page makes no requests to third parties (D48). Dropped sources fade to 40%.
 - Bottom strip: cost meter: total LLM calls, tokens, time, plus a small bar per agent.
 - On `run_done`: a confident card "Report ready · score 0.86 · 14 sources" with "Open report".
 

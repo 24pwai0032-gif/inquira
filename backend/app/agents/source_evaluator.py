@@ -13,7 +13,7 @@ citing kept sources only (D14).
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, truncate
+from app.agents.base import AgentSpan, plural, truncate
 from app.core.config import SOURCES_PER_EVAL_CALL
 from app.core.domains import Hint, domain_hint
 from app.graph.state import ResearchState
@@ -170,7 +170,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         scores = await score_sources(span, state["clarified_goal"].goal, new, hints) if new else {}
         ranked, skipped = apply_scores(ranked, scores, hints)
         if skipped:
-            span.warn(f"Model skipped {len(skipped)} sources; scored them by domain")
+            span.warn(f"Model skipped {plural(len(skipped), 'source')}; scored by domain")
 
         findings = remap_findings(state.get("findings", []), id_map)
         ranked, rescued = keep_one_per_sub_question(ranked, findings)

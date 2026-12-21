@@ -241,3 +241,50 @@ splice. Web page titles stay as published. Also from the gate runs: `source_rank
 `url` so the UI can link an S# to the `source_found` card (whose id is temporary), marker ids are
 sorted, a title ending in "?" gets no extra full stop in APA or comma in IEEE, and two IEEE authors
 are joined without a comma.
+
+**D45. Design done in code, checked by screenshots.** The look was designed straight in the app
+against a recorded run (replay data), not in a design tool, then checked with headless Chrome at
+1366×768 and 1920×1080. Palette: blue-black night background (#0b0f17), panels one step lighter,
+one accent, a warm desk-lamp amber (#f2b544), used only for what is happening now (working
+agents, active edges, the main button). Agent colours are muted so the accent stays the one
+bright thing. The report is a light "paper" view (#f8f6f1, Newsreader serif headings, darker
+amber for citations) because people read long text better on light pages and print it.
+
+**D46. A fixed graph that fits any panel.** React Flow with no panning, zooming or dragging; the
+13 positions are constants in `lib/agents.ts` and the view is refitted when the panel resizes.
+Two columns, with the two researchers side by side under the Planner (they run in parallel). Two
+invisible 1 px nodes outside both loop edges keep the loop lines and their labels inside the fit,
+and the Supervisor to Fact-Checker edge climbs through the middle of the gap between columns
+(`centerX`). Status icons sit in the node's corner and the "×N" badge on its edge, so names are
+never cut. On a 1366 px screen the agents panel gets 43% of the width.
+
+**D47. No "Regenerate plan" button yet.** `docs/09` lists one, but the API has no endpoint for
+it, and the plan cards are editable (text, delete, add, papers toggle, outline order). A new plan
+would cost another large-model request from a 100-a-day budget. Easy to add later as
+`POST /runs/{id}/plan {"regenerate": true}`.
+
+**D48. Letter tiles instead of favicons.** A favicon service (Google, DuckDuckGo) would get every
+source domain of every run, and slow or blocked icons look broken on a projector. Each web
+source gets a two-letter tile coloured from its domain; papers get a document icon.
+
+**D49. Which pause form to show.** A pause has no event that says "saved": the server saves it a
+moment after `clarify_needed` or `plan_ready`. The page shows a form only when the pause the
+stream announced is the one `GET /runs/{id}` reports as `pending`, and polls every 700 ms until
+they match. Found in the Phase 4 gate: the answers call returned the run while it still held the
+clarify pause, so the questions came back instead of the plan review. `pauseForm()` is a pure
+function with a regression test.
+
+**D50. Run notes for people, not logs.** In the live feed, spill-over to another model reads as
+"Switched to gpt-oss-20b while qwen3.8-27b is busy" (a normal wait, not a warning) and model ids
+lose their vendor prefix. The report's "What the agents left out" keeps only notes about the
+content; rate-limit and model-switch notes stay in the live view. Counts in agent messages use a
+`plural()` helper ("1 sentence"). Search titles lose HTML tags when the `Source` is built, and the
+UI strips them from older stored runs too. Rate-limit countdowns are timed from when the event
+arrives in the browser, so they also work in replays and do not depend on the server's clock.
+
+**D51. Frontend checks without a browser download.** The reducer (`lib/run-state.ts`) is pure and
+tested with vitest against a real recorded run (202 events) plus small made-up sequences.
+`scripts/shots.mjs` takes screenshots and `scripts/drive-run.mjs` drives a whole run like a first
+time user (type, tap suggested answers, approve the plan, open the report, download every
+export); both use puppeteer-core with the installed Chrome, so nothing is downloaded.
+`drive-run.mjs` uses real quota and is for gates and recording demo replays only.

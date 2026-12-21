@@ -9,7 +9,7 @@ Writes analysis and research_round (rounds of research done so far, 1-based).
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, clean_model, get_deps, truncate
+from app.agents.base import AgentSpan, clean_model, get_deps, plural, truncate
 from app.core.config import ANALYST_MAX_FINDINGS
 from app.graph.state import ResearchState
 from app.schemas.agents import Analysis, Finding, RankedSource, SubQuestion
@@ -82,7 +82,8 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             )
             return {"analysis": empty, "research_round": research_round, **span.bookkeeping()}
         if len(findings) < len(state.get("ranked_findings", [])):
-            span.log(f"Reading the {len(findings)} findings backed by the strongest sources")
+            strongest = plural(len(findings), "finding")
+            span.log(f"Reading the {strongest} backed by the strongest sources")
         out = await span.llm(
             Analysis,
             {
@@ -102,14 +103,17 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             clean_model(out), set(sources), research_round, settings.max_research_rounds
         )
         if dropped:
-            span.warn(f"Dropped {dropped} key claims that cited no kept source")
+            span.warn(f"Dropped {plural(dropped, 'key claim')} that cited no kept source")
         if not analysis.key_claims and findings:
             span.warn("No usable key claims came back; passing all findings on")
             analysis = analysis.model_copy(update={"key_claims": findings})
         span.log(
-            f"{len(analysis.themes)} themes, {len(analysis.key_claims)} key claims, "
-            f"{len(analysis.contradictions)} contradictions, {len(analysis.gaps)} gaps"
+            f"{plural(len(analysis.themes), 'theme')}, "
+            f"{plural(len(analysis.key_claims), 'key claim')}, "
+            f"{plural(len(analysis.contradictions), 'contradiction')}, "
+            f"{plural(len(analysis.gaps), 'gap')}"
         )
         if analysis.needs_more_research:
-            span.log(f"Wants {len(analysis.follow_up_questions)} follow-up questions researched")
+            wanted = plural(len(analysis.follow_up_questions), "follow-up question")
+            span.log(f"Wants {wanted} researched")
     return {"analysis": analysis, "research_round": research_round, **span.bookkeeping()}

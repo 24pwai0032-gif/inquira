@@ -17,7 +17,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel
 
-from app.core.text import clean_model, clean_text  # noqa: F401 (re-exported)
+from app.core.text import clean_model, clean_text, plural  # noqa: F401 (re-exported)
 from app.services.container import Deps
 from app.services.events import agent_context, emit
 from app.services.llm import LLMError

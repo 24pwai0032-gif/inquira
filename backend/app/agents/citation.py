@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentError, AgentSpan, truncate
+from app.agents.base import AgentError, AgentSpan, plural, truncate
 from app.graph.state import ResearchState
 from app.schemas.agents import (
     CitationFixes,
@@ -289,7 +289,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         removed: list[str] = []
         uncited = find_uncited(sections)
         if uncited:  # with no claims left, the model can only keep or remove sentences
-            span.log(f"{len(uncited)} sentences have no citation; matching them to claims")
+            span.log(f"{plural(len(uncited), 'sentence')} without a citation; matching to claims")
             fixes = await span.llm(
                 CitationFixes,
                 {
@@ -302,7 +302,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             # a marker the model adds must point to a source behind a verified claim
             backed = {i for c in claims for i in c.source_ids} & known
             sections, added, removed = apply_fixes(sections, uncited, fixes, backed)
-            span.log(f"Added markers to {added} sentences, removed {len(removed)}")
+            span.log(f"Added markers to {plural(added, 'sentence')}, removed {len(removed)}")
             for sentence in removed:
                 span.warn(f"Removed a sentence no source supports: {truncate(sentence, 140)}")
 
@@ -311,7 +311,10 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         if not check.ok:  # cannot happen after strip_unknown; never let it through anyway
             raise AgentError(AGENT, f"unknown citation ids survived: {check.unknown}")
         references = build_references(texts, sources, style, dt.date.today())
-        span.log(f"{check.total} citations, {len(references)} references ({style.upper()})")
+        span.log(
+            f"{plural(check.total, 'citation')}, {plural(len(references), 'reference')} "
+            f"({style.upper()})"
+        )
         report = CitedReport(
             title=draft.title,
             summary=sections[0].markdown,

@@ -14,7 +14,7 @@ from collections import defaultdict
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, truncate
+from app.agents.base import AgentSpan, plural, truncate
 from app.core.config import FACT_CHECK_PROMPT_TOKENS
 from app.graph.state import ResearchState
 from app.schemas.agents import FactCheckOutput, Finding, RankedSource, VerifiedClaim
@@ -99,7 +99,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
     async with AgentSpan(AGENT, config) as span:
         groups = batches(claims, sources, quotes)
         if len(groups) > 1:
-            span.log(f"Checking {len(claims)} claims in {len(groups)} batches")
+            span.log(f"Checking {plural(len(claims), 'claim')} in {plural(len(groups), 'batch')}")
         for group in groups:
             out = await span.llm(
                 FactCheckOutput, {"claims_with_evidence": claims_block(group, sources, quotes)}

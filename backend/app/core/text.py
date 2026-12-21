@@ -18,6 +18,13 @@ _DASH_ONE = re.compile(rf"[ \t]*[{_DASH}][ \t]*")
 _SPACE_BEFORE_STOP = re.compile(r"\) ([.,;:!?])")
 
 
+def plural(n: int, word: str, many: str | None = None) -> str:
+    """ "1 sentence", "2 sentences", "3 batches" (pass many for irregular words)."""
+    if n == 1:
+        return f"1 {word}"
+    return f"{n} {many or (word + 'es' if word.endswith(('ch', 'sh', 'x', 's')) else word + 's')}"
+
+
 def clean_text(text: str) -> str:
     text = text.replace("\u2011", "-").replace("\u2010", "-")
     text = text.replace("\u202f%", "%").replace("\u202f", " ").replace("\u00a0", " ")

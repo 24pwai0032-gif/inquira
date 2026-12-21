@@ -11,7 +11,7 @@ import re
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, get_deps, truncate
+from app.agents.base import AgentSpan, get_deps, plural, truncate
 from app.core.config import RESULTS_PER_SUB_QUESTION, SNIPPET_CHARS
 from app.graph.state import WebResearchTask
 from app.schemas.agents import Finding, ResearcherOutput, Source
@@ -96,7 +96,7 @@ async def run(task: WebResearchTask, config: RunnableConfig) -> dict:
                     "domain": s.publisher,
                 },
             )
-        span.log(f"Found {len(sources)} sources on {truncate(sq.text, 80)}")
+        span.log(f"Found {plural(len(sources), 'source')} on {truncate(sq.text, 80)}")
         if not sources:
             span.warn(f"No search results for {sq.id}")
             return {"findings": [], "sources": [], **span.bookkeeping()}
@@ -112,5 +112,5 @@ async def run(task: WebResearchTask, config: RunnableConfig) -> dict:
         findings = keep_valid(out.findings, sq.id, {s.id for s in sources})
         if dropped := len(out.findings) - len(findings):
             span.warn(f"Dropped {dropped} findings that cited ids not in the results")
-        span.log(f"Pulled {len(findings)} findings for {sq.id}")
+        span.log(f"Pulled {plural(len(findings), 'finding')} for {sq.id}")
     return {"findings": findings, "sources": sources, **span.bookkeeping()}

@@ -62,17 +62,19 @@ Open question: the actual pitch date, which decides how much stretch work fits.
 
 ## Phase 4: Frontend (week 3)
 
-- [ ] Design tokens, fonts, dark theme, `lib/agents.ts` (names, icons, colours, node positions)
-- [ ] `lib/api.ts`, `lib/types.ts`, `lib/store.ts`, `lib/sse.ts`
-- [ ] Landing page with replay preview
-- [ ] New research page with depth chips and usage meter
-- [ ] Run page: clarify chips, plan review, live run (graph, feed, sources, progress, cost meter)
-- [ ] Report page: TOC, score card, citation hover cards, fact badges, references, export
-- [ ] Library page
-- [ ] Error, empty and loading states everywhere
-- [ ] Check on a 1366×768 screen and on a projector-like 1920×1080
+- [x] Design tokens, fonts, dark theme, `lib/agents.ts` (names, icons, colours, node positions)
+- [x] `lib/api.ts`, `lib/types.ts`, `lib/store.ts`, `lib/sse.ts`
+- [x] Landing page with replay preview
+- [x] New research page with depth chips and usage meter
+- [x] Run page: clarify chips, plan review, live run (graph, feed, sources, progress, cost meter)
+- [x] Report page: TOC, score card, citation hover cards, fact badges, references, export
+- [x] Library page
+- [x] Error, empty and loading states everywhere
+- [x] Check on a 1366×768 screen and on a projector-like 1920×1080
 
 **Gate:** a non-technical friend can run a Quick report without help, and the live run looks smooth.
+Passed 2026-12-21 for the live run (one real Quick run driven through the UI, screenshots at both sizes);
+the friend test is still to be done by a person.
 
 ## Phase 5: Quality and pitch (week 4)
 

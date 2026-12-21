@@ -11,6 +11,7 @@ Mermaid sources (`.mmd`) with rendered PNGs. The sources are the truth: edit the
 | 5 | [Run sequence](05-run-sequence.png) | One run through the API as built (Phase 3): quota check, SSE with stored events first, pauses, resumes, reconnect, replay |
 | 6 | [Data model](06-data-model.png) | SQLite tables (SQLModel) |
 | 7 | [LLM call](07-llm-call.png) | One agent LLM call: cache, routing, spill-over, limits, 429 handling, validation retry |
+| 8 | [Frontend run view](08-frontend-run-view.png) | The run page as built (Phase 4): SSE into a per-run store, the panels, and how a pause form is chosen (D49) |
 
 The agent graph includes two choices from [DECISIONS.md](../DECISIONS.md): the human pauses are separate
 nodes (D15), and source IDs are unique per run, so `source` has a composite key (D18).

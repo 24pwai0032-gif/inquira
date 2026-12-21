@@ -1,0 +1,28 @@
+flowchart TD
+    subgraph Browser["Browser: /run/[id]"]
+        RV["RunView<br/>orchestrates the page"]
+        SSE["useRunStream<br/>EventSource, named events"]
+        ST[("zustand store, one per run<br/>applyEvent(): pure reducer, skips seen ids")]
+        P["AgentGraph · ActivityFeed · SourcesPanel · CostMeter"]
+        PF{"pauseForm()<br/>pause in the stream<br/>= pause saved on the server?"}
+        CF["ClarifyForm"]
+        PR["PlanReview"]
+    end
+    subgraph API["FastAPI /api"]
+        STR["GET /runs/{id}/stream<br/>or /replay/{id}/stream"]
+        GR["GET /runs/{id}<br/>status, pending pause"]
+        ANS["POST /runs/{id}/answers"]
+        PLN["POST /runs/{id}/plan"]
+    end
+
+    RV --> SSE
+    STR -- "id + event (stored first, then live)" --> SSE
+    SSE --> ST
+    ST --> P
+    ST --> PF
+    RV -- "load; poll every 700 ms until the pause is saved" --> GR
+    GR -- pending --> PF
+    PF -- clarify --> CF
+    PF -- plan_review --> PR
+    CF -- "answers (retry on 409)" --> ANS
+    PR -- "plan as is, or edited" --> PLN

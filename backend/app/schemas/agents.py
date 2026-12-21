@@ -3,9 +3,12 @@
 Field descriptions are sent to the model as part of the JSON schema, so keep them short and useful.
 """
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_TAG = re.compile(r"</?[a-zA-Z][^<>]*>")
 
 
 class ClarifiedGoal(BaseModel):
@@ -55,6 +58,12 @@ class Source(BaseModel):
     year: int | None = None
     publisher: str | None = None
     snippet: str
+
+    @field_validator("title")
+    @classmethod
+    def _plain_title(cls, title: str) -> str:
+        """Search results sometimes carry HTML in titles ("Gaps<sup>1</sup>"): keep the text."""
+        return " ".join(_TAG.sub("", title).split()) or title
 
 
 class Finding(BaseModel):

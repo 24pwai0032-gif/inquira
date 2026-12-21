@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "@xyflow/react/dist/base.css";
+
+/*
+ * "Research lab at night" (docs/09-frontend-ui.md): near-black blue, hairline borders and one
+ * accent, a warm amber like a desk lamp. Agent colours live in lib/agents.ts. The report page
+ * switches to a light paper scope (.paper) with a serif for headings.
+ */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -10,19 +17,7 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-geist-sans);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
+  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -39,82 +34,107 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  /* Inquira tokens */
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-hairline: var(--hairline);
+  --color-subtle: var(--subtle);
+  --color-lamp: var(--lamp);
+  --color-lamp-soft: var(--lamp-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --animate-pulse-ring: pulse-ring 1.6s ease-out infinite;
+  --animate-flow: flow 0.9s linear infinite;
+  --animate-flow-back: flow-back 0.7s linear infinite;
+  --animate-slide-in: slide-in 0.35s ease-out both;
+
+  @keyframes pulse-ring {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--lamp) 55%, transparent); }
+    70% { box-shadow: 0 0 0 9px color-mix(in oklab, var(--lamp) 0%, transparent); }
+    100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--lamp) 0%, transparent); }
+  }
+  @keyframes flow {
+    to { stroke-dashoffset: -14; }
+  }
+  @keyframes flow-back {
+    to { stroke-dashoffset: 14; }
+  }
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: #0b0f17;
+  --panel: #10151f;
+  --raised: #161c28;
+  --hairline: rgb(148 163 184 / 0.13);
+  --foreground: #e4e8ef;
+  --muted-foreground: #9aa3b2;
+  --subtle: #6b7486;
+  --lamp: #f2b544;
+  --lamp-soft: rgb(242 181 68 / 0.14);
+  --ok: #6cc497;
+  --warn: #e7b65a;
+  --bad: #ef7d70;
+
+  --card: var(--panel);
+  --card-foreground: var(--foreground);
+  --popover: var(--raised);
+  --popover-foreground: var(--foreground);
+  --primary: var(--lamp);
+  --primary-foreground: #1d1405;
+  --secondary: var(--raised);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--raised);
+  --accent: var(--raised);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--bad);
+  --border: var(--hairline);
+  --input: rgb(148 163 184 / 0.2);
+  --ring: var(--lamp);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  color-scheme: dark;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/* The finished report reads like a paper: light, warm white, ink text, serif headings. */
+.paper {
+  --background: #f8f6f1;
+  --panel: #fffdf8;
+  --raised: #f1eee6;
+  --hairline: rgb(60 52 40 / 0.14);
+  --foreground: #1f2125;
+  --muted-foreground: #5b5f68;
+  --subtle: #7c8089;
+  --lamp: #a86a0c;
+  --lamp-soft: rgb(168 106 12 / 0.1);
+  --ok: #2f7d55;
+  --warn: #9a6408;
+  --bad: #b4402f;
+  --card: var(--panel);
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --primary: #23262b;
+  --primary-foreground: #f8f6f1;
+  --secondary: var(--raised);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--raised);
+  --accent: var(--raised);
+  --accent-foreground: var(--foreground);
+  --border: var(--hairline);
+  --input: rgb(60 52 40 / 0.22);
+  --ring: #a86a0c;
+  color-scheme: light;
+  background: var(--background);
+  color: var(--foreground);
 }
 
 @layer base {
@@ -127,4 +147,75 @@
   html {
     @apply font-sans;
   }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* React Flow: transparent canvas, our own node look. */
+.agent-flow .react-flow__renderer,
+.agent-flow .react-flow__pane {
+  cursor: default;
+}
+.agent-flow .react-flow__node {
+  cursor: default;
+}
+.agent-flow .react-flow__handle {
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* The report's running text: a calm reading column. */
+.report-prose {
+  font-size: 1.0625rem;
+  line-height: 1.75;
+  color: var(--foreground);
+}
+.report-prose > * + * {
+  margin-top: 1em;
+}
+.report-prose ul,
+.report-prose ol {
+  padding-left: 1.25em;
+}
+.report-prose ul {
+  list-style: disc;
+}
+.report-prose ol {
+  list-style: decimal;
+}
+.report-prose li + li {
+  margin-top: 0.4em;
+}
+.report-prose li::marker {
+  color: var(--subtle);
+}
+.report-prose strong {
+  font-weight: 600;
+}
+.report-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.report-prose th,
+.report-prose td {
+  border-bottom: 1px solid var(--hairline);
+  padding: 0.4em 0.6em;
+  text-align: left;
 }
