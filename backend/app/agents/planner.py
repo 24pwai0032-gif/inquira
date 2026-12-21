@@ -1,14 +1,21 @@
 """2. Planner: research brief, sub-questions with search queries, and the report outline.
 
-Reads clarified_goal and depth. Writes plan. The plan review interrupt arrives in Phase 2 (D15).
+Reads clarified_goal and depth. Writes plan.
+review_plan is the second human pause (a separate node, D15): the user approves the plan or sends
+an edited one, which replaces it after the same checks.
 """
 
+from typing import Any
+
 from langchain_core.runnables import RunnableConfig
+from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from app.agents.base import AgentSpan, clean_model
 from app.core.config import SUB_QUESTIONS_BY_DEPTH
 from app.graph.state import ResearchState
 from app.schemas.agents import ClarifiedGoal, OutlineSection, ResearchPlan
+from app.services.events import emit
 
 AGENT = "planner"
 SYSTEM_SECTIONS = {"introduction", "references", "summary", "conclusion"}
@@ -62,4 +69,31 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         span.log(
             f"Planned {len(plan.sub_questions)} sub-questions and {len(plan.outline)} sections"
         )
+        span.event("plan_ready", plan=plan.model_dump())
     return {"plan": plan, **span.bookkeeping()}
+
+
+def edited_plan(payload: Any) -> dict | None:
+    """The edited plan in a resume payload, or None when the user simply approved."""
+    if isinstance(payload, dict) and isinstance(payload.get("plan"), dict):
+        return payload["plan"]
+    return None
+
+
+async def review_plan(state: ResearchState) -> dict:
+    """Human pause 2 (D15). Resume with True / {"approved": true} or {"plan": {...}}."""
+    if state.get("auto_approve"):
+        return {}
+    plan = state["plan"]
+    payload = interrupt({"type": "plan_review", "plan": plan.model_dump()})
+    raw = edited_plan(payload)
+    if raw is None:
+        return {}
+    try:
+        new = ResearchPlan.model_validate(raw)
+    except ValidationError as exc:
+        message = f"Edited plan was not valid ({exc.error_count()} problems); kept the original"
+        emit("warning", agent=AGENT, message=message)
+        return {"warnings": [f"{AGENT}: {message}"]}
+    depth = state.get("depth", "quick")
+    return {"plan": normalise_plan(new, max(SUB_QUESTIONS_BY_DEPTH[depth], 6))}

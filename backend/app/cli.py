@@ -1,9 +1,13 @@
 """Run the research pipeline in the terminal.
 
-    uv run python -m app.cli "your question" [--depth quick] [--audience "..."] [--no-cache]
+    uv run python -m app.cli "your question" [--depth quick] [--audience "..."] [--style apa]
+                                             [--yes] [--no-cache]
 
+The run pauses twice, like the web app: the Clarifier may ask up to 3 questions, and you approve
+or edit the plan. --yes skips both pauses (the Clarifier then picks sensible defaults).
 Prints agent events live, then the plan, the sources and the report. Saves the report and the
 run metrics (LLM calls, tokens, time, Groq requests per model, Tavily credits) to backend/exports/.
+Checkpoints go to CHECKPOINT_DB, so a paused run survives a crash of this process.
 """
 
 import argparse
@@ -14,15 +18,17 @@ import time
 import uuid
 from typing import Any
 
+from langgraph.types import Command
+
 from app.agents.citation import check_markers
 from app.core.config import BACKEND_DIR, get_settings
-from app.graph.builder import build_graph
-from app.schemas.agents import ClarifiedGoal
+from app.graph.builder import build_graph, sqlite_checkpointer
 from app.services.container import create_services
+from app.services.export import to_markdown
 from app.services.usage import TAVILY, DayUsage
 
 EXPORTS = BACKEND_DIR / "exports"
-QUIET_EVENTS = {"source_found", "source_ranked", "section_written"}
+QUIET_EVENTS = {"source_found", "source_ranked", "section_written", "plan_ready", "clarify_needed"}
 
 
 def format_event(e: dict[str, Any]) -> str | None:
@@ -45,19 +51,64 @@ def format_event(e: dict[str, Any]) -> str | None:
         text = f"WARNING {who}: {e.get('message')}".replace("  ", " ")
     elif kind == "rate_limited":
         text = f"Waiting {e.get('wait_s')}s for the Groq rate limit ({e.get('model')})"
+    elif kind == "loop":
+        text = f"LOOP {e.get('kind')} (round {e.get('round')}): {e.get('reason')}"
+    elif kind == "review_scored":
+        verdict = "passed" if e.get("passed") else "below the pass mark"
+        text = f"Review score {e.get('overall'):.2f}, {verdict}"
     else:
         text = f"{kind}: {e}"
     return f"[{ts}] {text}"
 
 
-def report_markdown(state: dict[str, Any]) -> str:
-    draft = state["draft"]
-    lines = [f"# {draft.title}", "", "## Summary", "", draft.summary, ""]
-    for section in draft.sections:
-        lines += [f"## {section.title}", "", section.markdown, ""]
-    lines += ["## Sources", ""]
-    lines += [f"- [{s.id}] {s.title}. {s.publisher}. {s.url}" for s in state["ranked_sources"]]
-    return "\n".join(lines) + "\n"
+def read_line(prompt: str) -> str:
+    try:
+        return input(prompt).strip()
+    except EOFError:  # not a terminal: skip the question
+        return ""
+
+
+def ask_questions(questions: list[str]) -> list[str]:
+    print("\n=== The Clarifier has a few questions (press Enter to skip one)", flush=True)
+    return [read_line(f"  {q} > ") for q in questions]
+
+
+def edit_plan(plan: dict[str, Any], line: str) -> str | None:
+    """Apply one edit line to the plan in place. Returns an error message or None."""
+    subs = plan["sub_questions"]
+    words = line.split(maxsplit=1)
+    if words and words[0].lower() == "drop" and len(words) == 2:
+        ids = [q["id"] for q in subs]
+        if words[1] not in ids:
+            return f"No sub-question {words[1]}"
+        if len(subs) <= 3:
+            return "A plan needs at least 3 sub-questions"
+        plan["sub_questions"] = [q for q in subs if q["id"] != words[1]]
+        return None
+    qid, sep, text = line.partition(":")
+    match = next((q for q in subs if q["id"] == qid.strip()), None)
+    if not sep or match is None or not text.strip():
+        return "Use 'Q2: new wording' or 'drop Q3'"
+    match["text"] = text.strip()
+    match["search_queries"] = [text.strip(), f"{text.strip()} research"]
+    return None
+
+
+def review_plan(plan: dict[str, Any]) -> Any:
+    print("\n=== Plan for your approval\n" + plan["brief"])
+    for q in plan["sub_questions"]:
+        papers = ", papers too" if q["needs_papers"] else ""
+        print(f"  {q['id']}. {q['text']}  ({len(q['search_queries'])} searches{papers})")
+    print("  Report sections: " + "; ".join(s["title"] for s in plan["outline"]))
+    print("Press Enter or y to approve. To change it: 'Q2: new wording' or 'drop Q3'.")
+    edited = False
+    while (line := read_line("plan > ")).lower() not in ("", "y", "yes"):
+        if error := edit_plan(plan, line):
+            print(f"  {error}")
+        else:
+            edited = True
+            print("  Done. More edits, or Enter to approve.")
+    return {"plan": plan} if edited else {"approved": True}
 
 
 def usage_delta(before: dict[str, DayUsage], after: dict[str, DayUsage]) -> dict[str, int]:
@@ -78,36 +129,40 @@ async def run_cli(args: argparse.Namespace) -> int:
         usage = services.deps.usage
         before = await usage.all_today()
         run_id = "r_" + uuid.uuid4().hex[:12]
-        initial = {
+        payload: Any = {
             "run_id": run_id,
             "question": args.question,
             "depth": args.depth,
             "audience": args.audience,
             "citation_style": args.style,
-            # Phase 1: no Clarifier yet, so the goal is the question as asked.
-            "clarified_goal": ClarifiedGoal(
-                goal=args.question, audience=args.audience, scope_in=[], scope_out=[]
-            ),
-            "research_round": 0,
-            "revision": 0,
+            "auto_approve": args.yes,
         }
         config = {
             "configurable": {"thread_id": run_id, "deps": services.deps},
             "max_concurrency": settings.max_parallel_agents,
-            "recursion_limit": 50,
+            "recursion_limit": 80,
         }
         print(f"Run {run_id} · depth {args.depth} · {args.question}\n", flush=True)
+        paused = 0.0
         started = time.perf_counter()
-        final: dict[str, Any] = {}
-        async for mode, chunk in build_graph().astream(
-            initial, config, stream_mode=["custom", "values"]
-        ):
-            if mode == "custom":
-                if line := format_event(chunk):
-                    print(line, flush=True)
-            else:
-                final = chunk
-        duration = time.perf_counter() - started
+        async with sqlite_checkpointer(settings.resolve_path(settings.checkpoint_db)) as saver:
+            graph = build_graph(checkpointer=saver)
+            while True:
+                async for chunk in graph.astream(payload, config, stream_mode="custom"):
+                    if line := format_event(chunk):
+                        print(line, flush=True)
+                snapshot = await graph.aget_state(config)
+                if not snapshot.interrupts:
+                    final: dict[str, Any] = snapshot.values
+                    break
+                pause = snapshot.interrupts[0].value
+                waiting = time.perf_counter()
+                if pause["type"] == "clarify":
+                    payload = Command(resume=ask_questions(pause["questions"]))
+                else:
+                    payload = Command(resume=review_plan(pause["plan"]))
+                paused += time.perf_counter() - waiting
+        duration = time.perf_counter() - started - paused
         spent = usage_delta(before, await usage.all_today())
 
         plan = final["plan"]
@@ -116,14 +171,13 @@ async def run_cli(args: argparse.Namespace) -> int:
             print(f"  {sq.id}. {sq.text}  (queries: {len(sq.search_queries)})")
         print("\n=== Sources")
         for s in final["ranked_sources"]:
-            print(f"  [{s.id}] {s.title} ({s.publisher})")
+            mark = " " if s.keep else "x"
+            print(f" {mark}[{s.id}] {s.title} ({s.publisher}, credibility {s.credibility:.1f})")
 
-        markdown = report_markdown(final)
-        draft = final["draft"]
-        check = check_markers(
-            [draft.summary, *(s.markdown for s in draft.sections)],
-            {s.id for s in final["ranked_sources"]},
-        )
+        report = final["report"]
+        markdown = to_markdown(report)
+        kept = {s.id for s in final["ranked_sources"] if s.keep}
+        check = check_markers([report.summary, *(s.markdown for s in report.sections)], kept)
         print("\n=== Report\n")
         print(markdown)
 
@@ -139,7 +193,19 @@ async def run_cli(args: argparse.Namespace) -> int:
             "groq_requests_by_model": groq,
             "tavily_credits": spent.get(TAVILY, 0),
             "sources": len(final["ranked_sources"]),
+            "sources_kept": len(kept),
+            "papers": sum(s.kind == "paper" for s in final["ranked_sources"]),
             "findings": len(final.get("ranked_findings", [])),
+            "claims": {
+                status: sum(c.status == status for c in final.get("verified_claims", []))
+                for status in ("supported", "weak", "unsupported")
+            },
+            "research_rounds": final.get("research_round", 0),
+            "revisions": final.get("revision", 0),
+            "review_overall": final["review"].overall,
+            "review_passed": final["review"].passed,
+            "references": len(report.references),
+            "removed_claims": len(report.removed_claims),
             "citation_markers": check.total,
             "unknown_markers": check.unknown,
             "warnings": final.get("warnings", []),
@@ -154,6 +220,12 @@ async def run_cli(args: argparse.Namespace) -> int:
             f"{metrics['tokens']} tokens · {metrics['tavily_credits']} Tavily credits"
         )
         print(f"  Groq requests by model: {groq or 'none (all cached)'}")
+        print(
+            f"  Research rounds {metrics['research_rounds']}, revisions {metrics['revisions']}, "
+            f"review {metrics['review_overall']:.2f} "
+            f"({'passed' if metrics['review_passed'] else 'not passed'}), "
+            f"claims {metrics['claims']}"
+        )
         print(
             f"  Citations: {check.total} markers, "
             + ("all point to stored sources" if check.ok else f"UNKNOWN ids: {check.unknown}")
@@ -174,6 +246,7 @@ def main() -> None:
     parser.add_argument("--depth", choices=["quick", "standard", "deep"], default="quick")
     parser.add_argument("--audience", default="general readers")
     parser.add_argument("--style", choices=["apa", "ieee"], default="apa")
+    parser.add_argument("--yes", action="store_true", help="skip both pauses (no questions)")
     parser.add_argument("--no-cache", action="store_true", help="skip the LLM and search caches")
     raise SystemExit(asyncio.run(run_cli(parser.parse_args())))
 

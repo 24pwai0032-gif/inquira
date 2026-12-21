@@ -49,13 +49,31 @@ AGENT_MAX_OUTPUT_TOKENS: dict[str, int] = {
     "web_researcher": 1400,
     "paper_researcher": 1600,
     "writer": 3000,
-    "citation": 2000,
+    "citation": 1500,
+    "clarifier": 900,
+    "source_evaluator": 1500,
+    "analyst": 2800,
+    "fact_checker": 1800,
+    "reviewer": 1200,
+    "supervisor": 400,
 }
 
 # Search and context limits.
 SNIPPET_CHARS = 600
 SEARCH_MAX_RESULTS = 5
 RESULTS_PER_SUB_QUESTION = 6
+PAPERS_PER_SUB_QUESTION = 3
+
+# Context budgets (prompt tokens, estimated as chars / 4) for agents that read many items.
+SOURCES_PER_EVAL_CALL = 15
+ANALYST_MAX_FINDINGS = 40
+FACT_CHECK_PROMPT_TOKENS = 3000
+
+# Supervisor: LLM call budget per run. When the next loop round would not fit (with the calls
+# still needed to finish the report), the loop stops and a warning says why.
+CALL_BUDGET_BY_DEPTH: dict[str, int] = {"quick": 28, "standard": 40, "deep": 55}
+CALLS_TO_FINISH = 5  # fact-check, write, cite, review, with one spare
+CALLS_PER_REVISION = 3  # writer, citation, reviewer
 
 # 429 handling (docs/05-free-tier-groq.md): retry 3 times, then the fallback tier once.
 RATE_LIMIT_RETRIES = 3

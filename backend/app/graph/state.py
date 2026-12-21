@@ -31,6 +31,7 @@ class ResearchState(TypedDict, total=False):
     depth: Depth
     audience: str
     citation_style: Literal["apa", "ieee"]
+    auto_approve: bool  # skip both pauses: CLI --yes, evals, tests (D28)
 
     # 1. Clarifier
     clarifying_questions: list[str]
@@ -66,6 +67,9 @@ class ResearchState(TypedDict, total=False):
     # 10. Reviewer
     review: Review
 
+    # Supervisor: where the run goes next (D29)
+    next_step: Literal["research_more", "fact_check", "revise", "publish"]
+
     # bookkeeping
     tokens_used: Annotated[int, operator.add]
     llm_calls: Annotated[int, operator.add]
@@ -76,4 +80,11 @@ class WebResearchTask(TypedDict):
     """Payload a Web Researcher receives through Send: one sub-question."""
 
     sub_question: SubQuestion
+    depth: Depth
+
+
+class PaperResearchTask(TypedDict):
+    """Payload the Paper Researcher receives through Send: every sub-question that needs papers."""
+
+    sub_questions: list[SubQuestion]
     depth: Depth

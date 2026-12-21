@@ -85,6 +85,11 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
     claims = [c for c in state.get("verified_claims", []) if c.status in ("supported", "weak")]
     review: Review | None = state.get("review")
     old_draft: WriterOutput | None = state.get("draft")
+    if (report := state.get("report")) is not None:
+        # Revise the cited text, so the Citation Agent's fixes survive a revision (D30).
+        old_draft = WriterOutput(
+            title=report.title, summary=report.summary, sections=report.sections
+        )
     revising = review is not None and not review.passed and old_draft is not None
     revision = state.get("revision", 0)
     settings = get_deps(config).settings

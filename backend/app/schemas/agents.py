@@ -141,6 +141,11 @@ class CitationOutput(BaseModel):
     references: list[Reference]
 
 
+class CitationFixes(BaseModel):  # what the Citation Agent's LLM returns (D30)
+    fixed_sentences: list[FixedSentence]
+    removed_sentences: list[str] = Field(default_factory=list)
+
+
 class CitedReport(BaseModel):
     """What code builds after applying CitationOutput."""
 

@@ -16,7 +16,7 @@ Group findings into themes, choose the key claims for the report, note contradic
 
 # Rules
 - themes: 3 to 6 short theme names.
-- key_claims: the findings the report should use, merged where two say the same thing (keep all their source ids). Prefer claims backed by higher-credibility sources or by more than one source.
+- key_claims: up to 15 findings the report should use, merged where two say the same thing (keep all their source ids). Prefer claims backed by higher-credibility sources or by more than one source. Set each quote to "" (code keeps the original quotes).
 - contradictions: where sources disagree, say who says what, with source ids.
 - gaps: sub-questions or outline sections with little or no support.
 - If an important gap exists and the round is below the max, set `needs_more_research: true` and write 1 to 3 follow_up_questions (with ids F1, F2, ... and 2 to 3 search queries each). Otherwise `false`.

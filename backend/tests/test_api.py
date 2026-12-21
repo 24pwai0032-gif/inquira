@@ -41,3 +41,20 @@ async def test_cors_allows_the_frontend(client: httpx.AsyncClient) -> None:
 async def test_cors_blocks_other_origins(client: httpx.AsyncClient) -> None:
     response = await client.get("/api/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_cli_plan_edits() -> None:
+    from app.cli import edit_plan
+
+    plan = {
+        "sub_questions": [
+            {"id": f"Q{i}", "text": "t", "search_queries": ["a", "b"], "needs_papers": False}
+            for i in (1, 2, 3, 4)
+        ]
+    }
+    assert edit_plan(plan, "Q2: Costs for rural families?") is None
+    assert plan["sub_questions"][1]["text"] == "Costs for rural families?"
+    assert len(plan["sub_questions"][1]["search_queries"]) == 2
+    assert edit_plan(plan, "drop Q4") is None
+    assert edit_plan(plan, "drop Q3") == "A plan needs at least 3 sub-questions"
+    assert edit_plan(plan, "Q9: nope") == "Use 'Q2: new wording' or 'drop Q3'"

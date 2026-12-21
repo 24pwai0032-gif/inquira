@@ -57,3 +57,131 @@ def test_check_markers_flags_ids_that_are_not_stored() -> None:
     assert check.total == 3
     assert check.unknown == ["S9"]
     assert not check.ok
+
+
+# ------------------------------------------------------------------ Phase 2 citation agent
+
+import datetime as dt  # noqa: E402
+
+from app.agents.citation import (  # noqa: E402
+    apply_fixes,
+    build_references,
+    find_uncited,
+    format_reference,
+    insert_markers,
+    normalise_markers,
+    sentences,
+    strip_unknown,
+)
+from app.schemas.agents import (  # noqa: E402
+    CitationFixes,
+    DraftSection,
+    FixedSentence,
+    RankedSource,
+)
+
+TODAY = dt.date(2026, 12, 21)
+
+
+def test_marker_after_the_full_stop_moves_inside() -> None:
+    assert normalise_markers("A rose. [S1] B fell.[S2, S3]") == "A rose [S1]. B fell [S2, S3]."
+
+
+def test_unknown_ids_are_stripped_and_empty_markers_disappear() -> None:
+    text, removed = strip_unknown("One [S1, S9]. Two [S8]. Three [S2].", {"S1", "S2"})
+    assert text == "One [S1]. Two. Three [S2]."
+    assert removed == ["S9", "S8"]
+
+
+def test_insert_markers_keeps_the_words() -> None:
+    assert insert_markers("Costs fell by 20%.", ["S3", "S4"]) == "Costs fell by 20% [S3, S4]."
+    assert insert_markers("No full stop", ["S1"]) == "No full stop [S1]"
+
+
+def test_sentences_skip_headings_and_strip_bullets() -> None:
+    md = "### Sub\nFirst one here. Second one there.\n\n- A bullet point line.\n| a | b |"
+    assert sentences(md) == ["First one here.", "Second one there.", "A bullet point line."]
+
+
+def test_uncited_ignores_short_lines_list_intros_and_cited_sentences() -> None:
+    secs = [
+        DraftSection(
+            title="A",
+            markdown="Cited fact about the topic here [S1]. In short:\n"
+            "- Key points to note in this list:\n"
+            "This one is an uncited factual sentence about costs. Overall, yes.",
+        )
+    ]
+    assert find_uncited(secs) == [(0, "This one is an uncited factual sentence about costs.")]
+
+
+def test_fixes_only_touch_sentences_code_listed() -> None:
+    sec = DraftSection(
+        title="A",
+        markdown="Costs rose by a third over five years. Prices fell in most cities last year.\n\n"
+        "- Wages stayed flat across the region in 2024.",
+    )
+    uncited = find_uncited([sec])
+    fixes = CitationFixes(
+        fixed_sentences=[
+            FixedSentence(
+                section_title="A",
+                original="Costs rose by a third over five years.",
+                fixed="Costs rose sharply over five years [S2, S77].",  # reworded: words ignored
+            ),
+            FixedSentence(section_title="A", original="Not in the report.", fixed="x [S2]."),
+        ],
+        removed_sentences=["Wages stayed flat across the region in 2024.", "Some other text."],
+    )
+    out, added, removed = apply_fixes([sec], uncited, fixes, {"S2"})
+    assert out[0].markdown == (
+        "Costs rose by a third over five years [S2]. Prices fell in most cities last year."
+    )
+    assert added == 1 and removed == ["Wages stayed flat across the region in 2024."]
+
+
+def source(**kw) -> RankedSource:
+    base = dict(
+        id="S1",
+        url="https://www.example.org/page",
+        title="AI tutors in schools.",
+        kind="web",
+        snippet="s",
+        credibility=0.7,
+        relevance=0.7,
+        reason="r",
+        keep=True,
+    )
+    return RankedSource(**{**base, **kw})
+
+
+def test_apa_and_ieee_references_for_web_pages_and_papers() -> None:
+    web = source(publisher="example.org", year=2024)
+    assert format_reference(web, "apa", TODAY) == (
+        "example.org. (2024). *AI tutors in schools*. Retrieved December 21, 2026, "
+        "from https://www.example.org/page"
+    )
+    assert format_reference(web, "ieee", TODAY) == (
+        'example.org, "AI tutors in schools," example.org. Accessed: Dec. 21, 2026. '
+        "[Online]. Available: https://www.example.org/page"
+    )
+    pap = source(
+        kind="paper",
+        authors=["Ayesha Khan", "John Q. Smith"],
+        year=2023,
+        publisher="arXiv",
+        url="https://arxiv.org/abs/1",
+    )
+    assert format_reference(pap, "apa", TODAY) == (
+        "Khan, A., & Smith, J. Q. (2023). AI tutors in schools. *arXiv*. https://arxiv.org/abs/1"
+    )
+    assert format_reference(pap, "ieee", TODAY) == (
+        'A. Khan, and J. Q. Smith, "AI tutors in schools," *arXiv*, 2023. [Online]. '
+        "Available: https://arxiv.org/abs/1"
+    )
+
+
+def test_references_list_only_cited_known_sources_in_id_order() -> None:
+    sources = {i: source(id=i) for i in ("S1", "S2", "S10")}
+    refs = build_references(["B [S10, S2].", "A [S2] and [S5]."], sources, "apa", TODAY)
+    assert [r.id for r in refs] == ["S2", "S10"]

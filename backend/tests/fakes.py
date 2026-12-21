@@ -12,8 +12,9 @@ from app.services.cache import LLMResponseCache, SearchResultCache
 from app.services.container import Deps, Services
 from app.services.llm import LLMRequest, LLMResponse, LLMService
 from app.services.usage import UsageTracker
+from app.tools.papers import PaperService
 from app.tools.search import SearchService
-from app.tools.types import RawResult
+from app.tools.types import Paper, RawResult
 
 Handler = Callable[[LLMRequest], LLMResponse | Exception]
 
@@ -108,6 +109,34 @@ class FakeTavily:
         return {u: f"Full text of {u}" for u in urls}, 1
 
 
+def paper(n: int, title: str = "A study", citations: int = 10) -> Paper:
+    return Paper(
+        url=f"https://arxiv.org/abs/2401.000{n:02d}",
+        title=f"{title} {n}",
+        abstract=f"We find effect number {n} in a sample of {n * 100} students.",
+        authors=["Ayesha Khan", "John Q. Smith"],
+        year=2024,
+        venue="arXiv",
+        citations=citations,
+        provider="arxiv",
+    )
+
+
+class FakePapers:
+    """Paper providers for PaperService: arXiv returns papers, Semantic Scholar none."""
+
+    def __init__(self, papers: list[Paper] | None = None) -> None:
+        self.calls: list[str] = []
+        self.papers = papers if papers is not None else [paper(1), paper(2), paper(3), paper(4)]
+
+    async def arxiv(self, query: str, limit: int) -> list[Paper]:
+        self.calls.append(query)
+        return self.papers[:limit]
+
+    async def semantic_scholar(self, query: str, limit: int) -> list[Paper]:
+        return []
+
+
 def result(url: str, title: str = "A page", content: str = "Some useful text.") -> RawResult:
     return RawResult(url=url, title=title, content=content, provider="tavily")
 
@@ -119,6 +148,7 @@ async def make_services(
     tavily: FakeTavily | None = None,
     clock: FakeClock | None = None,
     cache: bool = True,
+    papers: FakePapers | None = None,
 ) -> Services:
     engine = make_engine(settings.database_path)
     await init_db(engine)
@@ -137,4 +167,10 @@ async def make_services(
         tavily=tavily,
         ddg=no_ddg,
     )
-    return Services(Deps(settings, llm, search, usage), engine, sessions)
+    fake_papers = papers or FakePapers()
+    paper_service = PaperService(
+        SearchResultCache(sessions, enabled=cache),
+        arxiv=fake_papers.arxiv,
+        semantic_scholar=fake_papers.semantic_scholar,
+    )
+    return Services(Deps(settings, llm, search, usage, paper_service), engine, sessions)
