@@ -1,0 +1,21 @@
+stateDiagram-v2
+    [*] --> running: POST /runs
+    running --> awaiting_answers: Clarifier asks questions
+    awaiting_answers --> running: POST /runs/id/answers
+    running --> awaiting_plan: Planner done
+    awaiting_plan --> running: POST /runs/id/plan
+    running --> writing: Fact-Checker done
+    writing --> reviewing: Citation Agent done
+    reviewing --> writing: revise, revision below 2
+    reviewing --> done: passed, or cap reached
+    running --> failed: agent error
+    writing --> failed: agent error
+    reviewing --> failed: agent error
+    running --> cancelled: POST /runs/id/cancel
+    awaiting_answers --> cancelled: cancel
+    awaiting_plan --> cancelled: cancel
+    writing --> cancelled: cancel
+    reviewing --> cancelled: cancel
+    done --> [*]
+    failed --> [*]
+    cancelled --> [*]

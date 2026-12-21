@@ -1,0 +1,72 @@
+erDiagram
+    RUN ||--o{ SOURCE : "keeps"
+    RUN ||--o{ CLAIM : "checks"
+    RUN ||--o| REPORT : "produces"
+    RUN ||--o{ AGENT_EVENT : "emits"
+    RUN {
+        string id PK
+        string question
+        string depth "quick, standard, deep"
+        string audience
+        string citation_style "apa, ieee"
+        string status
+        datetime created_at
+        datetime finished_at
+        int total_tokens
+        int llm_calls
+        float duration_s
+        string error
+    }
+    SOURCE {
+        string run_id PK, FK
+        string id PK "S1..Sn, unique within a run"
+        string url
+        string title
+        string kind "web, paper"
+        json authors
+        int year
+        string publisher
+        string snippet
+        float credibility
+        float relevance
+        bool keep
+    }
+    CLAIM {
+        int id PK
+        string run_id FK
+        string text
+        json source_ids
+        string status "supported, weak, unsupported"
+        string note
+    }
+    REPORT {
+        string id PK
+        string run_id FK
+        string title
+        string summary
+        string markdown
+        json references
+        json review
+        datetime created_at
+    }
+    AGENT_EVENT {
+        int id PK
+        string run_id FK
+        int seq "SSE event id"
+        string type
+        string agent
+        json data
+        datetime created_at
+    }
+    MODEL_USAGE {
+        string model PK
+        date date PK
+        int requests
+        int tokens
+    }
+    LLM_CACHE {
+        string key PK "sha256 of model, prompt, schema"
+        string model
+        json response
+        datetime created_at
+    }

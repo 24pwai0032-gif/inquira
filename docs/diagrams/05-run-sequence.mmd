@@ -1,0 +1,32 @@
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant FE as Next.js
+    participant API as FastAPI
+    participant G as Graph runner
+    participant DB as SQLite
+    U->>FE: question, depth, audience, citation style
+    FE->>API: POST /api/runs
+    API->>API: quota check, 429 if the run will not fit today
+    API->>G: start the graph as a background task
+    API-->>FE: 201 run_id, estimated_llm_calls
+    FE->>API: GET /api/runs/run_id/stream (SSE)
+    G->>DB: store each event
+    G-->>FE: run_started, agent_started (Clarifier)
+    G-->>FE: clarify_needed with questions
+    Note over G,DB: paused by interrupt(), state kept in checkpoints.db
+    U->>FE: taps answers
+    FE->>API: POST /api/runs/run_id/answers
+    API->>G: resume with Command(resume=answers)
+    G-->>FE: plan_ready with plan
+    U->>FE: approves or edits the plan
+    FE->>API: POST /api/runs/run_id/plan
+    API->>G: resume with Command(resume=plan)
+    loop research, analysis, writing, review
+        G-->>FE: agent_started, agent_log, source_found, source_ranked, loop
+    end
+    G->>DB: save report, sources, claims
+    G-->>FE: run_done with report_id
+    U->>FE: open the report
+    FE->>API: GET /api/reports/report_id
+    FE->>API: GET /api/reports/report_id/export?format=pdf

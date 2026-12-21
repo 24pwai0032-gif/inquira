@@ -1,0 +1,26 @@
+flowchart TB
+    subgraph browser["Browser"]
+        fe["Next.js frontend :3000<br/>App Router, React Flow, Zustand"]
+    end
+    subgraph backend["Backend: Python 3.12"]
+        api["FastAPI :8000<br/>REST and SSE"]
+        runner["Graph runner<br/>background task per run"]
+        lg["LangGraph StateGraph<br/>10 agents and Supervisor routing"]
+        svc["Services<br/>LLM limiter, cache, usage,<br/>events, replay, export"]
+        tools["Tools<br/>plain Python, no LLM tool calling"]
+    end
+    appdb[("inquira.db (SQLite)<br/>runs, sources, claims, reports,<br/>events, model usage, LLM cache")]
+    ckpt[("checkpoints.db (SQLite)<br/>LangGraph checkpoints")]
+    ext["Groq, Tavily, DuckDuckGo,<br/>arXiv, Semantic Scholar"]
+
+    fe -- "REST: start run, answers, plan, export" --> api
+    api -- "SSE: live agent events" --> fe
+    api --> runner
+    runner --> lg
+    lg --> svc
+    lg --> tools
+    runner -- "stores every event" --> appdb
+    svc --> appdb
+    lg -- "pauses and resumes" --> ckpt
+    svc -- "Groq only" --> ext
+    tools --> ext

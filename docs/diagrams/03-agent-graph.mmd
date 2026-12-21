@@ -1,0 +1,27 @@
+flowchart TD
+    Q(["Question and depth"]) --> C["1. Clarifier"]
+    C -- "needs answers" --> CW[["Pause: user answers<br/>interrupt()"]]
+    CW --> C
+    C -- "goal ready" --> P["2. Planner"]
+    P --> PW[["Pause: user approves or edits the plan<br/>interrupt()"]]
+    PW --> FAN{{"Fan-out with Send<br/>one branch per sub-question"}}
+    FAN --> W1["3. Web Researcher Q1"]
+    FAN --> W2["3. Web Researcher Q2"]
+    FAN --> WN["3. Web Researcher Qn"]
+    FAN --> PR["4. Paper Researcher"]
+    W1 & W2 & WN & PR --> SE["5. Source Evaluator<br/>dedupe, domain rules, final S# IDs"]
+    SE --> AN["6. Analyst"]
+    AN --> S1{"Supervisor<br/>important gaps left<br/>and research round below 2?"}
+    S1 -- "research more" --> FAN
+    S1 -- "continue" --> FC["7. Fact-Checker"]
+    FC --> WR["8. Writer"]
+    WR --> CI["9. Citation Agent"]
+    CI --> RV["10. Reviewer"]
+    RV --> S2{"Supervisor<br/>overall score at least 0.75?"}
+    S2 -- "no, and revision below 2" --> WR
+    S2 -- "yes, or cap reached" --> PUB(["Publish: Markdown, PDF, DOCX<br/>plain code, no LLM"])
+
+    classDef human fill:#FDF3E1,stroke:#B7791F,color:#3D2A08
+    classDef decision fill:#E6F6F3,stroke:#0F766E,color:#0B2E2A
+    class CW,PW human
+    class S1,S2,FAN decision

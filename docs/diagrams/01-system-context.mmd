@@ -1,0 +1,19 @@
+flowchart LR
+    user(["Student, researcher or analyst"]):::person
+    inquira["Inquira<br/>multi-agent research report generator"]:::system
+    groq["Groq API<br/>free tier LLMs"]:::ext
+    tavily["Tavily<br/>web search, free plan"]:::ext
+    ddg["DuckDuckGo<br/>fallback search, no key"]:::ext
+    arxiv["arXiv API"]:::ext
+    s2["Semantic Scholar API"]:::ext
+
+    user -- "asks a question, answers the Clarifier,<br/>approves the plan, reads and exports the report" --> inquira
+    inquira -- "structured LLM calls<br/>rate limited and cached" --> groq
+    inquira -- "search and extract" --> tavily
+    inquira -. "fallback search" .-> ddg
+    inquira -- "paper search" --> arxiv
+    inquira -- "paper search" --> s2
+
+    classDef person fill:#FDF3E1,stroke:#B7791F,color:#3D2A08
+    classDef system fill:#E6F6F3,stroke:#0F766E,color:#0B2E2A,stroke-width:2px
+    classDef ext fill:#F1F3F6,stroke:#64748B,color:#1E293B
