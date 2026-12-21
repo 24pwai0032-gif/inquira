@@ -340,3 +340,13 @@ The runner now retries up to 5 failed polls in a row, allows 30 minutes per run 
 took 12 minutes once gpt-oss-20b hit its daily cap), and prints the error class when the message
 is empty. It also polls every 4 seconds instead of 5: uvicorn closes an idle connection after 5
 seconds, and a poll landing at that moment got "Server disconnected without sending a response".
+
+**D59. The Citation Agent must give every unmarked sentence a verdict.** In the re-run of the
+pitch question (on the Qwen fallback), the model fixed 2 of 4 unmarked sentences and said nothing
+about the other 2. One was a fact no verified claim backs ("Pricing models vary from free basic
+access to subscription-based premium features"), and it stayed in the report; the judge cut
+citation accuracy to 0.70. Before, silence meant "not a factual claim, keep it". Now the model
+lists framing sentences in `kept_sentences`, and code removes any sentence that is still unmarked
+and was not kept, including one "fixed" with an id no verified claim backs. An empty reply removes
+nothing and logs a warning, so one failed call cannot strip a report. The cost: a framing sentence
+the model forgets to list is removed too, which reads better than an uncited fact.

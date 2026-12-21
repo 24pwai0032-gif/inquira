@@ -87,7 +87,11 @@ docker build -t inquira-web --build-arg NEXT_PUBLIC_API_URL=http://localhost:800
 
 ## Recording new demo runs
 
-Replay serves the newest finished run of each depth. After recording good runs locally:
+`backend/demo/demo-runs.json` ships 6 runs: the pitch question twice (one recorded through the
+UI with the clarify and plan pauses, one after the Planner fix, which the landing page replays),
+the Standard mobile money run, and the three runs behind the sample PDFs. There is no Deep run
+yet. Email addresses found in scraped text are removed on export. Replay serves the newest finished
+run of each depth. After recording good runs locally:
 
 ```bash
 cd backend

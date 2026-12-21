@@ -150,9 +150,10 @@ class CitationOutput(BaseModel):
     references: list[Reference]
 
 
-class CitationFixes(BaseModel):  # what the Citation Agent's LLM returns (D30)
+class CitationFixes(BaseModel):  # what the Citation Agent's LLM returns (D30, D59)
     fixed_sentences: list[FixedSentence]
     removed_sentences: list[str] = Field(default_factory=list)
+    kept_sentences: list[str] = Field(default_factory=list)  # framing, not a factual claim
 
 
 class CitedReport(BaseModel):

@@ -3,12 +3,15 @@
 Free hosting plans start every deploy with an empty disk, so the runs that replay mode and the
 library show would be gone. `scripts/export_demo_runs.py` writes chosen runs (run, events,
 sources, claims, report) to `demo/demo-runs.json`; with SEED_DEMO_RUNS=true the API loads any of
-them that are missing at startup. No API key or cache entry is in the file.
+them that are missing at startup. No API key or cache entry is in the file, and email addresses
+found in scraped text (paper excerpts often carry an author's) are removed, since the file is
+committed.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,19 @@ from app.db.models import AgentEvent, ClaimRow, ReportRow, Run, SourceRow
 from app.db.session import SessionFactory
 
 FORMAT = 1
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+EMAIL_REMOVED = "[email removed]"
+
+
+def scrub_emails(value: Any) -> Any:
+    """Replace email addresses in every string of a JSON-like value."""
+    if isinstance(value, str):
+        return EMAIL.sub(EMAIL_REMOVED, value)
+    if isinstance(value, list):
+        return [scrub_emails(v) for v in value]
+    if isinstance(value, dict):
+        return {k: scrub_emails(v) for k, v in value.items()}
+    return value
 
 
 async def export_runs(sessions: SessionFactory, run_ids: list[str]) -> dict[str, Any]:
@@ -53,7 +69,7 @@ async def export_runs(sessions: SessionFactory, run_ids: list[str]) -> dict[str,
                     "report": rows["report"].model_dump(mode="json"),
                 }
             )
-    return {"format": FORMAT, "runs": runs}
+    return {"format": FORMAT, "runs": scrub_emails(runs)}
 
 
 async def import_runs(sessions: SessionFactory, data: dict[str, Any]) -> int:

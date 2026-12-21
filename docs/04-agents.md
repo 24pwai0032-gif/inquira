@@ -145,6 +145,7 @@ class FixedSentence(BaseModel):
 class CitationOutput(BaseModel):            # what the LLM returns
     fixed_sentences: list[FixedSentence]
     removed_sentences: list[str]
+    kept_sentences: list[str]                # framing sentences, not factual claims (D59)
     references: list[Reference]
 
 class CitedReport(BaseModel):               # what code builds after applying CitationOutput
@@ -222,6 +223,7 @@ class SupervisorDecision(BaseModel):
 - **Code first:** parse every `[S#]` marker, check the ID exists in `ranked_sources`, find sentences with no marker.
 - **LLM:** for unmarked factual sentences, match them to a verified claim and add the marker, or flag them. Format references in APA or IEEE from source metadata.
 - **Rule:** never create a reference for an ID that doesn't exist. Sentences it can't support go into `removed_claims` and are removed from the text.
+- **Every sentence gets a verdict (D59):** the LLM puts each unmarked sentence in `fixed_sentences`, `removed_sentences` or `kept_sentences` (framing, not a factual claim). Code removes any sentence that is still unmarked and was not kept, unless the reply was empty, in which case it keeps them and warns.
 
 ### 10. Reviewer
 - **Job:** score the report on the rubric (factual accuracy, citation accuracy, completeness against the plan, source quality, clarity). `overall` = mean. `passed` = overall ≥ `REVIEW_PASS_SCORE` (0.75). List concrete fixes.

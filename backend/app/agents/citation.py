@@ -178,6 +178,31 @@ def apply_fixes(
     )
 
 
+def answered(fixes: CitationFixes) -> bool:
+    return bool(fixes.fixed_sentences or fixes.removed_sentences or fixes.kept_sentences)
+
+
+def remove_unaccounted(
+    sections: list[DraftSection], fixes: CitationFixes
+) -> tuple[list[DraftSection], list[str]]:
+    """After `apply_fixes`: remove every sentence still without a marker that the model did not
+    keep as framing. It has no source behind it: the model said nothing about it, or cited an id
+    no verified claim backs (D59)."""
+    kept = {_norm(s) for s in fixes.kept_sentences}
+    texts = [sec.markdown for sec in sections]
+    removed: list[str] = []
+    for n, sentence in find_uncited(sections):
+        if _norm(sentence) in kept or sentence not in texts[n]:
+            continue
+        texts[n] = remove_sentence(texts[n], sentence)
+        if sentence not in removed:
+            removed.append(sentence)
+    return [
+        DraftSection(title=sec.title, markdown=text)
+        for sec, text in zip(sections, texts, strict=True)
+    ], removed
+
+
 def remove_sentence(markdown: str, sentence: str) -> str:
     lines = []
     for line in markdown.split("\n"):
@@ -302,6 +327,14 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             # a marker the model adds must point to a source behind a verified claim
             backed = {i for c in claims for i in c.source_ids} & known
             sections, added, removed = apply_fixes(sections, uncited, fixes, backed)
+            if answered(fixes):
+                sections, dropped = remove_unaccounted(sections, fixes)
+                removed += [s for s in dropped if s not in removed]
+            else:  # an empty reply is a failed call, not a verdict on every sentence
+                span.warn(
+                    f"The model returned no decisions; {plural(len(uncited), 'sentence')} "
+                    "stay without a citation"
+                )
             span.log(f"Added markers to {plural(added, 'sentence')}, removed {len(removed)}")
             for sentence in removed:
                 span.warn(f"Removed a sentence no source supports: {truncate(sentence, 140)}")

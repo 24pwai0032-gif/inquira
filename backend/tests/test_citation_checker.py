@@ -79,12 +79,14 @@ def test_check_markers_flags_ids_that_are_not_stored() -> None:
 import datetime as dt  # noqa: E402
 
 from app.agents.citation import (  # noqa: E402
+    answered,
     apply_fixes,
     build_references,
     find_uncited,
     format_reference,
     insert_markers,
     normalise_markers,
+    remove_unaccounted,
     sentences,
     strip_unknown,
 )
@@ -213,3 +215,88 @@ def test_references_list_only_cited_known_sources_in_id_order() -> None:
     sources = {i: source(id=i) for i in ("S1", "S2", "S10")}
     refs = build_references(["B [S10, S2].", "A [S2] and [S5]."], sources, "apa", TODAY)
     assert [r.id for r in refs] == ["S2", "S10"]
+
+
+# ------------------------------------------------------- D59: every sentence gets a verdict
+
+FRAMING = "These trends suggest both promise and real challenges ahead."
+UNBACKED = "Pricing models vary from free access to paid premium plans."
+FIXED_BAD_ID = "Enrolment grew by half in two provinces last year."
+BACKED = "Test scores rose by a fifth in the pilot schools."
+
+
+def _draft_section() -> DraftSection:
+    return DraftSection(title="A", markdown=f"{BACKED} {FIXED_BAD_ID}\n\n- {UNBACKED}\n\n{FRAMING}")
+
+
+def test_sentences_without_a_verdict_or_a_backed_marker_are_removed() -> None:
+    sec = _draft_section()
+    uncited = find_uncited([sec])
+    fixes = CitationFixes(
+        fixed_sentences=[
+            FixedSentence(section_title="A", original=BACKED, fixed=f"{BACKED[:-1]} [S1]."),
+            FixedSentence(section_title="A", original=FIXED_BAD_ID, fixed="x [S7]."),
+        ],
+        kept_sentences=[FRAMING],
+    )  # UNBACKED is in no list
+    out, added, removed = apply_fixes([sec], uncited, fixes, {"S1"})
+    assert answered(fixes) and added == 1 and removed == []
+    out, dropped = remove_unaccounted(out, fixes)
+    assert out[0].markdown == f"Test scores rose by a fifth in the pilot schools [S1].\n\n{FRAMING}"
+    assert dropped == [FIXED_BAD_ID, UNBACKED]
+
+
+def test_an_empty_reply_is_not_a_verdict() -> None:
+    assert not answered(CitationFixes(fixed_sentences=[]))
+
+
+def _citation_state() -> dict:
+    from app.schemas.agents import VerifiedClaim, WriterOutput
+
+    return {
+        "draft": WriterOutput(
+            title="T", summary=f"{BACKED[:-1]} [S1].", sections=[_draft_section()]
+        ),
+        "ranked_sources": [source(id="S1")],
+        "verified_claims": [
+            VerifiedClaim(claim="scores rose", source_ids=["S1"], status="supported", note="")
+        ],
+        "citation_style": "apa",
+    }
+
+
+async def _run_citation(tmp_path, payload: dict):  # noqa: ANN202
+    from app.agents import citation
+    from tests.fakes import FakeLLMClient, make_services, make_settings, reply
+
+    client = FakeLLMClient(lambda req: reply(payload))
+    services = await make_services(make_settings(tmp_path), client)
+    try:
+        return await citation.run(_citation_state(), {"configurable": {"deps": services.deps}})
+    finally:
+        await services.close()
+
+
+async def test_the_agent_drops_an_unbacked_fact_the_model_skipped(tmp_path) -> None:
+    out = await _run_citation(
+        tmp_path,
+        {
+            "fixed_sentences": [
+                {"section_title": "A", "original": BACKED, "fixed": f"{BACKED[:-1]} [S1]."}
+            ],
+            "removed_sentences": [],
+            "kept_sentences": [FRAMING],
+        },
+    )
+    text = out["report"].sections[0].markdown
+    assert UNBACKED not in text and FIXED_BAD_ID not in text and FRAMING in text
+    assert out["report"].removed_claims == [FIXED_BAD_ID, UNBACKED]
+
+
+async def test_the_agent_keeps_everything_when_the_model_returns_nothing(tmp_path) -> None:
+    out = await _run_citation(
+        tmp_path, {"fixed_sentences": [], "removed_sentences": [], "kept_sentences": []}
+    )
+    text = out["report"].sections[0].markdown
+    assert UNBACKED in text and FIXED_BAD_ID in text and FRAMING in text
+    assert out["report"].removed_claims == []

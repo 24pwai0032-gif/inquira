@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.db.models import AgentEvent, ClaimRow, ReportRow, Run, SourceRow
-from app.db.seed import export_runs, import_runs, seed_from_file
+from app.db.seed import EMAIL_REMOVED, export_runs, import_runs, scrub_emails, seed_from_file
 from app.db.session import init_db, make_engine, make_session_factory
 from app.db.store import RunStore
 
@@ -56,3 +56,15 @@ async def test_missing_file_seeds_nothing(tmp_path: Path) -> None:
             await import_runs(sessions, {"format": 99, "runs": []})
     finally:
         await engine.dispose()
+
+
+def test_email_addresses_are_removed_but_urls_stay() -> None:
+    data = {
+        "excerpt": "Email: a.writer99@gmail.com The questionnaire was used.",
+        "list": ["contact x_y@uni.edu.pk today", "https://medium.com/@someone/post"],
+        "n": 3,
+    }
+    clean = scrub_emails(data)
+    assert clean["excerpt"] == f"Email: {EMAIL_REMOVED} The questionnaire was used."
+    assert clean["list"] == [f"contact {EMAIL_REMOVED} today", "https://medium.com/@someone/post"]
+    assert clean["n"] == 3
