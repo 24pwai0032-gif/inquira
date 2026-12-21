@@ -40,6 +40,8 @@ from tests.fakes import paper
         ("https://www.quora.com/q", "low"),
         ("https://someone.blogspot.com/post", "low"),
         ("https://best-coupon-codes.net/x", "low"),
+        ("https://www.linkedin.com/posts/someone_ai-tutors", "low"),
+        ("https://play.google.com/store/apps/details?id=x", "low"),
         ("https://press.example.com/post", "neutral"),
         ("not a url", "neutral"),
     ],
@@ -74,6 +76,17 @@ def test_scores_are_copied_and_skipped_sources_fall_back_to_the_domain_hint() ->
     assert out[0] == sources[0]
     assert (out[1].credibility, out[1].keep) == (0.9, False)
     assert skipped == ["S3"] and out[2].keep is False and "domain rated low" in out[2].reason
+
+
+def test_a_low_trust_domain_is_never_kept_on_the_models_word() -> None:
+    scores = {
+        "S1": SourceScore(id="S1", credibility=0.5, relevance=0.9, reason="A post.", keep=True),
+        "S2": SourceScore(id="S2", credibility=0.8, relevance=0.9, reason="A study.", keep=True),
+    }
+    out, _ = apply_scores([ranked(1), ranked(2)], scores, {"S1": "low", "S2": "neutral"})
+    assert (out[0].credibility, out[0].keep) == (0.4, False)
+    assert out[0].reason == "A post. Dropped: low-trust domain."
+    assert (out[1].credibility, out[1].keep) == (0.8, True)
 
 
 def test_a_sub_question_never_loses_all_its_sources() -> None:

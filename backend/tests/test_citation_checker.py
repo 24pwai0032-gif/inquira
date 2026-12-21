@@ -27,6 +27,21 @@ def test_ids_are_assigned_in_order_and_duplicates_merge() -> None:
     assert id_map[sources[2].id] == "S1"
 
 
+def test_one_paper_from_several_sites_is_one_source() -> None:
+    title = "AI in Pakistani Schools: Adoption, Usage, and Perceived Impact"
+    sources = [
+        src("https://arxiv.org/abs/2509.25293v1", title),
+        src("https://ar5iv.labs.arxiv.org/html/2509.25293", f"[2509.25293] {title}"),
+        src("https://arxiv.org/pdf/2509.25293", "AI in Pakistani Schools"),
+        src("https://www.semanticscholar.org/paper/abc", title.upper() + "."),
+        src("https://a.org/home", "Home"),
+        src("https://b.org/home", "Home"),  # short titles never merge
+    ]
+    ranked, id_map = assign_ids([], sources)
+    assert [s.id for s in ranked] == ["S1", "S2", "S3"]
+    assert {id_map[s.id] for s in sources[:4]} == {"S1"}
+
+
 def test_ids_are_stable_across_research_rounds() -> None:
     round1, _ = assign_ids([], [src("https://a.org"), src("https://b.org")])
     round2, id_map = assign_ids(round1, [src("https://c.org"), src("https://a.org")])

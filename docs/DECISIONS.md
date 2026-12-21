@@ -288,3 +288,55 @@ tested with vitest against a real recorded run (202 events) plus small made-up s
 time user (type, tap suggested answers, approve the plan, open the report, download every
 export); both use puppeteer-core with the installed Chrome, so nothing is downloaded.
 `drive-run.mjs` uses real quota and is for gates and recording demo replays only.
+
+**D52. The eval runs through the API and reuses finished runs.** `evals.run` talks to a running
+API (`POST /runs` with `auto_approve`, then polls), so every eval run is stored and can be
+replayed. A finished run with the same question and depth is judged again instead of run again
+(unless `--fresh`), and `--judge-only` starts nothing. That lets the 20 questions be spread over
+several days of free quota, which the spec asks for, and lets runs made for other reasons (gate
+runs, demo recordings) count. Three questions of the set are the ones earlier gates used. The
+judge is the large model at temperature 0; the mean and the pass mark (0.75) are computed in
+code. Results merge into `evals/results/<date>.json` by question and depth.
+
+**D53. Duplicate sources merge by arXiv id and by title.** The Phase 5 pitch run kept one paper
+three times (arxiv.org abs, arxiv.org pdf, and the ar5iv mirror), which inflated the source count
+and split its citations. `source_key()` maps any arxiv.org URL to `arxiv:<id>`, and a normalised
+title of at least 24 characters (arXiv id prefix and punctuation removed) also merges sources.
+Short titles ("Home", "Report") never merge.
+
+**D54. Low-trust domains are dropped in code.** The judge's lowest score in that run was source
+quality: the model had kept a LinkedIn post at credibility 0.5. A source on a low-trust domain
+(social sites, essay mills, hosted blogs, app store pages, Medium) now gets credibility at most
+0.4 and is dropped, whatever the model said. The rule that keeps the best source of a
+sub-question that would otherwise have none still applies.
+
+**D55. Recorded demo runs ship with the code.** Free hosts wipe the disk on every deploy, so the
+library and replay mode would start empty. `scripts/export_demo_runs.py` writes chosen runs
+(run, events, sources, claims, report) to `backend/demo/demo-runs.json`, and with
+`SEED_DEMO_RUNS=true` (the Docker image and `.env.example` default; off in tests) the API loads the
+missing ones at startup. No keys and no caches are in the file.
+
+**D56. Docker and hosting.** API: a two-stage image (uv sync from the lock file, then a slim
+runtime, non-root user, SQLite in `/data`, one worker because runs and the rate limiter live in
+one process, port from `$PORT`). Web app: Next.js `output: "standalone"` image for local Docker;
+on Vercel it is ignored. The images were written but not built on the development laptop, which
+has 7.4 GB of RAM and no Docker engine running; `docs/DEPLOY.md` has the build commands and the
+deploy steps, which the owner runs.
+
+**D57. The Planner covers who gains, who is left out, and cost.** Both weakest eval reports
+(e01 AI tutors in Pakistan, e03 mobile money in South Asia) lost the most on completeness: the
+plans covered adoption and measured outcomes but not cost (e01) or rural users (e03). The Planner
+prompt now asks, for impact questions, that the plan cover who gains and who is left out (income,
+gender, rural and urban) and what it costs, folded into other sub-questions when the depth leaves
+no room. This is the standard shape of an impact assessment, not the eval's word list, so it
+should help real questions too; a new run of e01 checks it. The risk of teaching to the test is
+noted: the must-cover check is only one of five criteria.
+
+**D58. Exports run in a worker thread; the eval runner retries status checks.** Building a PDF
+or DOCX is CPU work, and inside the event loop it held up every live stream for its duration.
+Both now run through `asyncio.to_thread`. During the Standard eval run, one status poll failed
+with an empty error and the runner dropped a run that was still working on the server.
+The runner now retries up to 5 failed polls in a row, allows 30 minutes per run (a Standard run
+took 12 minutes once gpt-oss-20b hit its daily cap), and prints the error class when the message
+is empty. It also polls every 4 seconds instead of 5: uvicorn closes an idle connection after 5
+seconds, and a poll landing at that moment got "Server disconnected without sending a response".

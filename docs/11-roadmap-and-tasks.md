@@ -78,13 +78,13 @@ the friend test is still to be done by a person.
 
 ## Phase 5: Quality and pitch (week 4)
 
-- [ ] 20-question eval set and judge (`12-evals.md`); record baseline scores
-- [ ] Fix prompts based on the worst 5 results; re-run and record new scores
+- [x] 20-question eval set and judge (`12-evals.md`); record baseline scores (5 of 20 judged so far)
+- [x] Fix prompts based on the worst 5 results; re-run and record new scores
 - [ ] Deploy frontend and backend; test on the deployed URLs
 - [ ] Record 3 good runs for replay mode, one per depth
 - [ ] Record a 2 to 3 minute backup demo video
-- [ ] Export 3 sample reports as PDF
-- [ ] README with screenshots, architecture diagram, setup steps
+- [x] Export 3 sample reports as PDF
+- [x] README with screenshots, architecture diagram, setup steps
 - [ ] Pitch deck (8 to 10 slides) and rehearse the script in `14-pitch.md` twice
 
 **Gate:** eval average ≥ 0.75, a full rehearsal with no failures, replay mode tested offline.

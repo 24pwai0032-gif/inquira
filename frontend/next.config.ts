@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // a self-contained server for the Docker image (Vercel ignores it)
+  output: "standalone",
   cacheComponents: true,
   // keep the dev badge off the live run's cost meter (and out of screenshots)
   devIndicators: false,

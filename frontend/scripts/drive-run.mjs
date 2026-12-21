@@ -58,7 +58,8 @@ async function click(text, selector = "button, a") {
   await handle.asElement().click();
 }
 
-const textOnPage = (t) => page.evaluate((s) => document.body.innerText.includes(s), t);
+// a reload (the dev server restarting, a reconnect) destroys the page context: just look again
+const textOnPage = (t) => page.evaluate((s) => document.body?.innerText.includes(s) ?? false, t).catch(() => false);
 
 try {
   // 1. Ask

@@ -25,3 +25,17 @@ def test_source_titles_lose_html_tags() -> None:
         Source(id="t", url="u", title="a < b and c > d", kind="web", snippet="").title
         == "a < b and c > d"
     )
+
+
+def test_pdf_text_keeps_latin_names_readable() -> None:
+    from app.services.export import pdf_safe
+
+    assert (
+        pdf_safe("Valan\u010dius, R. and \u0141ukasz W\u00f3jcik")
+        == "Valancius, R. and Lukasz W\u00f3jcik"
+    )
+    assert pdf_safe("CO\u2082 \u2248 400 ppm, caf\u00e9") == "CO2 ~ 400 ppm, caf\u00e9"
+    assert (
+        pdf_safe("\u0627\u0644\u0639\u0631\u0628\u064a\u0629")
+        == "\u0627\u0644\u0639\u0631\u0628\u064a\u0629"
+    )  # other scripts untouched

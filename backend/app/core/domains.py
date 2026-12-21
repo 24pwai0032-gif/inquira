@@ -104,6 +104,7 @@ LOW_DOMAINS = {
     "tiktok.com",
     "instagram.com",
     "linkedin.com",
+    "medium.com",
     "youtube.com",
     "scribd.com",
     "slideshare.net",
@@ -127,6 +128,9 @@ LOW_DOMAINS = {
     "wixsite.com",
     "hubpages.com",
     "ezinearticles.com",
+    # app store listings are product pages, not evidence
+    "play.google.com",
+    "apps.apple.com",
 }
 
 # Words in a host name that almost always mean a low-quality site.

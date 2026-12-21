@@ -28,6 +28,8 @@ AGENT_TIER: dict[str, Tier] = {
     "citation": "medium",
     "reviewer": "large",
     "supervisor": "medium",
+    # not part of the team: the eval judge (docs/12-evals.md), one call per finished report
+    "judge": "large",
 }
 
 FALLBACK_TIER: dict[Tier, Tier] = {"large": "medium", "medium": "small", "small": "medium"}
@@ -56,6 +58,7 @@ AGENT_MAX_OUTPUT_TOKENS: dict[str, int] = {
     "fact_checker": 1800,
     "reviewer": 1200,
     "supervisor": 400,
+    "judge": 1400,
 }
 
 # Search and context limits.
@@ -148,6 +151,9 @@ class Settings(BaseSettings):
     review_pass_score: float = Field(default=0.75, ge=0, le=1)
     cache_llm_responses: bool = True
     replay_mode: bool = False
+    # load recorded demo runs missing from the database at startup (app/db/seed.py)
+    seed_demo_runs: bool = False
+    demo_runs_file: str = "demo/demo-runs.json"
 
     # ---- Storage ----
     database_url: str = "sqlite+aiosqlite:///./inquira.db"

@@ -14,6 +14,7 @@ Write a short research brief, split the goal into sub-questions, give search que
 - Give each an id: Q1, Q2, ...
 - Give 2 to 4 search queries per sub-question: start broad, then narrow (add region, year, or specific terms).
 - Set `needs_papers: true` only when academic evidence clearly matters (effects, studies, measured outcomes, technical methods).
+- When the goal asks about the impact or effect of something, make sure the plan also covers who gains and who is left out (for example by income, gender, or rural and urban location) and what it costs, unless the clarified goal rules these out. Fold them into other sub-questions when the depth leaves no room for a separate one.
 
 # Rules for the outline
 - 3 to 6 sections, in a logical reading order.

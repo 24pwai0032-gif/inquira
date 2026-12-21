@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.api import health, reports, runs, stream, usage
 from app.core.config import Settings, get_settings
+from app.db.seed import seed_from_file
 from app.db.store import RunStore
 from app.graph.builder import sqlite_checkpointer
 from app.graph.runner import RunManager
@@ -38,6 +39,10 @@ def create_app(
         store = RunStore(services.sessions)
         if failed := await store.fail_orphans():
             log.warning("Marked %d unfinished runs as failed after a restart", failed)
+        if settings.seed_demo_runs:
+            path = settings.resolve_path(settings.demo_runs_file)
+            if added := await seed_from_file(services.sessions, path):
+                log.info("Loaded %d recorded demo runs from %s", added, path.name)
         async with sqlite_checkpointer(settings.resolve_path(settings.checkpoint_db)) as saver:
             app.state.settings = settings
             app.state.store = store

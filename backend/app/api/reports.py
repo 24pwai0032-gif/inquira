@@ -1,5 +1,6 @@
 """Reports: list, read (with sources and claims), export as Markdown, PDF or DOCX."""
 
+import asyncio
 import re
 from typing import Literal
 
@@ -75,10 +76,11 @@ async def export_report(
         created=f"{rep.created_at.day} {rep.created_at:%B %Y}",
         review_score=(rep.review or {}).get("overall"),
     )
+    # PDF and DOCX building is CPU work; a thread keeps live run streams flowing meanwhile.
     if format == "pdf":
-        body = to_pdf(report, meta)
+        body = await asyncio.to_thread(to_pdf, report, meta)
     elif format == "docx":
-        body = to_docx(report, meta)
+        body = await asyncio.to_thread(to_docx, report, meta)
     else:
         body = to_markdown(report).encode("utf-8")
     disposition = f'attachment; filename="{file_name(rep.title, format)}"'

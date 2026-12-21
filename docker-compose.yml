@@ -1,1 +1,25 @@
-# Backend + frontend for local Docker runs. Built in Phase 5 (deploy).
+# Both parts on one machine:  docker compose up --build
+# then open http://localhost:3000. Keys come from backend/.env (never baked into an image).
+services:
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      # the image's own paths win over the ones in .env
+      DATABASE_URL: sqlite+aiosqlite:////data/inquira.db
+      CHECKPOINT_DB: /data/checkpoints.db
+      CORS_ORIGINS: http://localhost:3000
+      SEED_DEMO_RUNS: "true"
+    ports: ["8000:8000"]
+    volumes: ["inquira-data:/data"]
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  inquira-data:

@@ -18,7 +18,7 @@ from app.core.config import SOURCES_PER_EVAL_CALL
 from app.core.domains import Hint, domain_hint
 from app.graph.state import ResearchState
 from app.schemas.agents import Finding, RankedSource, Source, SourceEvalOutput, SourceScore
-from app.tools.urls import domain, normalize_url
+from app.tools.urls import domain, source_key, title_key
 
 AGENT = "source_evaluator"
 UNSCORED_REASON = "Not scored yet"
@@ -30,6 +30,10 @@ DEFAULT_SCORES: dict[Hint, tuple[float, float, bool]] = {
     "neutral": (0.5, 0.5, True),
     "low": (0.3, 0.5, False),
 }
+# A low-trust domain (social posts, essay mills, hosted blogs) is never kept on the model's word:
+# the gate-run judge found LinkedIn posts scored 0.5 and cited. The rescue step below can still
+# keep one if it is the only source for a sub-question.
+LOW_DOMAIN_MAX_CREDIBILITY = 0.4
 
 
 def _number(source_id: str) -> int:
@@ -41,13 +45,15 @@ def assign_ids(
 ) -> tuple[list[RankedSource], dict[str, str]]:
     """Return ranked sources (existing first, then new ones) and a map from any id to its S# id."""
     ranked = list(existing)
-    by_url = {normalize_url(s.url): s.id for s in existing}
+    # the same page under another URL, or the same paper from another site, is one source
+    by_key = {source_key(s.url): s.id for s in existing}
+    by_key |= {k: s.id for s in existing if (k := title_key(s.title))}
     id_map = {s.id: s.id for s in existing}
     next_n = max((_number(s.id) for s in existing), default=0) + 1
     for src in sources:
-        key = normalize_url(src.url)
-        if key in by_url:
-            id_map[src.id] = by_url[key]
+        keys = [source_key(src.url), title_key(src.title)]
+        if known := next((by_key[k] for k in keys if k and k in by_key), None):
+            id_map[src.id] = known
             continue
         new_id = f"S{next_n}"
         next_n += 1
@@ -61,7 +67,7 @@ def assign_ids(
                 keep=True,
             )
         )
-        by_url[key] = new_id
+        by_key |= {k: new_id for k in keys if k}
         id_map[src.id] = new_id
     return ranked, id_map
 
@@ -102,6 +108,12 @@ def apply_scores(
                 "reason": truncate(sc.reason, 160),
                 "keep": sc.keep,
             }
+            if hints[s.id] == "low" and (sc.keep or sc.credibility > LOW_DOMAIN_MAX_CREDIBILITY):
+                update |= {
+                    "credibility": min(sc.credibility, LOW_DOMAIN_MAX_CREDIBILITY),
+                    "keep": False,
+                    "reason": truncate(f"{sc.reason} Dropped: low-trust domain.", 160),
+                }
         else:
             cred, rel, keep = DEFAULT_SCORES[hints[s.id]]
             update = {

@@ -2,6 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
+## 2026-12-21 · Phase 5 (quality and pitch) · gate partly met
+
+- **Done:** 20-question eval set, LLM judge and HTTP eval runner that reuses stored runs; fixes from the evals (duplicate papers merge, low-trust domains dropped, Planner covers gaps and cost, accented names in PDFs, exports off the event loop, runner retries); demo-run seeding for hosts that wipe the disk; API and web Dockerfiles, docker-compose, `docs/DEPLOY.md`; README with screenshots; 3 sample PDFs; 9-slide HTML pitch deck (`docs/pitch/deck.html`). D52 to D58.
+- **Tested:** 201 backend tests, ruff clean; frontend lint, types and 12 tests. Evals: 5 of 20 judged, average 0.842, all pass, 100% valid markers (gate 0.75 met). Not done: offline replay check, `pnpm build` after the standalone change, Docker images not built locally.
+- **Next (owner):** deploy (Render and Vercel, see DEPLOY.md), export demo runs, a Deep run for replay, backup video, rehearsal, the friend test, the "Team and ask" slide, the other 15 eval questions over the next days.
+- **Problems:** gpt-oss-20b hit its 100 requests/day during the Standard run, so it took 12 minutes on Qwen fallback. The runner once dropped a run on a stale keep-alive connection (fixed, D58).
+- **Real Groq calls:** 75 (run A 26, run B 29, run C 14, 6 judge calls). Tavily: 182 credits used today across all phases, of 1,000 a month.
+
 ## 2026-12-21 · Phase 4 (frontend) · gate passed (friend test still to do)
 
 - **Done:** night theme with one amber accent, Newsreader serif for reports; `lib/` (agents, types, api, sse, store, pure run-state reducer); landing with a looping replay; new research page (depth chips with times and runs left, audience, APA/IEEE); run page (clarify chips, editable plan review, fixed-position agent graph with parallel researchers and loop flashes, activity feed, sources panel, phase bar, cost meter, stop, replay with "Play again"); report page (contents, score card, citation hover cards, weak badges, references, PDF/DOCX/Markdown, how it was made); library; loading, empty, error and 404 states. Frontend README and diagram 8.
@@ -49,3 +57,4 @@ Newest note on top. Each note: what's done, what was tested, what's next, proble
 | 2 | 60 | 42 |
 | 3 | 65 | 40 |
 | 4 | 22 | 18 |
+| 5 | 75 | see note |

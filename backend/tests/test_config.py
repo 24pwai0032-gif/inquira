@@ -89,7 +89,7 @@ def test_keys_never_show_in_repr(tmp_path: Path) -> None:
 
 
 def test_agent_tier_covers_every_agent() -> None:
-    assert set(AGENT_TIER) == SPEC_AGENTS
+    assert set(AGENT_TIER) == SPEC_AGENTS | {"judge"}  # judge: evals only
     assert set(AGENT_TIER.values()) <= set(TIERS)
 
 

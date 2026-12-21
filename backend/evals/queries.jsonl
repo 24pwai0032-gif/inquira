@@ -1,0 +1,20 @@
+{"id": "e01", "question": "What is the impact of AI tutors on student learning in Pakistan?", "depth": "quick", "type": "regional", "must_cover": ["learning outcomes", "access", "cost"]}
+{"id": "e02", "question": "How is solar net metering changing electricity costs for households in Pakistan?", "depth": "quick", "type": "regional", "must_cover": ["net metering", "tariff", "adoption"]}
+{"id": "e03", "question": "What has mobile money done for financial inclusion in South Asia?", "depth": "quick", "type": "regional", "must_cover": ["financial inclusion", "women", "rural"]}
+{"id": "e04", "question": "How can farmers in South Asia adapt wheat and rice farming to heat waves?", "depth": "quick", "type": "regional", "must_cover": ["heat-tolerant", "irrigation", "yield"]}
+{"id": "e05", "question": "How effective are heat pumps in cold climates?", "depth": "quick", "type": "technical", "must_cover": ["COP", "low temperatures", "cost"]}
+{"id": "e06", "question": "How does retrieval-augmented generation reduce hallucinations in language models?", "depth": "quick", "type": "technical", "must_cover": ["retrieval", "grounding", "evaluation"]}
+{"id": "e07", "question": "How do solid-state batteries differ from lithium-ion batteries?", "depth": "quick", "type": "technical", "must_cover": ["energy density", "safety", "manufacturing"]}
+{"id": "e08", "question": "What makes mRNA vaccines different from traditional vaccines?", "depth": "quick", "type": "technical", "must_cover": ["mRNA", "immune response", "storage"]}
+{"id": "e09", "question": "RAG vs fine-tuning: which is better for adding company knowledge to a language model?", "depth": "quick", "type": "comparison", "must_cover": ["cost", "accuracy", "updates"]}
+{"id": "e10", "question": "Heat pumps vs gas boilers for home heating: which costs less over 15 years?", "depth": "quick", "type": "comparison", "must_cover": ["running costs", "installation", "emissions"]}
+{"id": "e11", "question": "Remote work vs office work: which is better for productivity?", "depth": "quick", "type": "comparison", "must_cover": ["productivity", "collaboration", "wellbeing"]}
+{"id": "e12", "question": "Electric buses vs diesel buses for cities in developing countries: which makes more sense?", "depth": "quick", "type": "comparison", "must_cover": ["total cost", "emissions", "charging"]}
+{"id": "e13", "question": "Does a four-day work week improve employee wellbeing and productivity?", "depth": "quick", "type": "fact_check", "must_cover": ["wellbeing", "productivity", "trial"]}
+{"id": "e14", "question": "Is it true that we only use 10 percent of our brains?", "depth": "quick", "type": "fact_check", "must_cover": ["myth", "brain imaging"]}
+{"id": "e15", "question": "Is it true that sugar makes children hyperactive?", "depth": "quick", "type": "fact_check", "must_cover": ["controlled studies", "behaviour"]}
+{"id": "e16", "question": "Is it true that drinking coffee is bad for your heart?", "depth": "quick", "type": "fact_check", "must_cover": ["heart", "risk", "studies"]}
+{"id": "e17", "question": "What does research say about AI tutors and student learning?", "depth": "quick", "type": "recent", "must_cover": ["learning gains", "design", "evidence"]}
+{"id": "e18", "question": "What are the latest findings on GLP-1 drugs like semaglutide beyond weight loss?", "depth": "quick", "type": "recent", "must_cover": ["heart", "kidney", "side effects"]}
+{"id": "e19", "question": "How have AI coding assistants changed software developer productivity?", "depth": "quick", "type": "recent", "must_cover": ["productivity", "code quality", "studies"]}
+{"id": "e20", "question": "What is the current evidence on microplastics and human health?", "depth": "quick", "type": "recent", "must_cover": ["exposure", "health effects", "uncertainty"]}

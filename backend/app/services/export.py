@@ -8,6 +8,7 @@ reports use beyond that (subscript digits, approx, arrows) are spelled out for t
 import html
 import io
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from app.schemas.agents import CitedReport
@@ -33,6 +34,32 @@ PDF_TEXT = str.maketrans(
         "\u2032": "'",
     }
 )
+# letters with no decomposition into a Western European letter plus an accent
+_LATIN_EXTRA = {"\u0142": "l", "\u0141": "L", "\u0111": "d", "\u0110": "D", "\u0131": "i"}
+
+
+def _in_pdf_fonts(text: str) -> bool:
+    try:
+        text.encode("cp1252")  # the built-in PDF fonts cover this set
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def pdf_safe(text: str) -> str:
+    """Text the built-in PDF fonts can draw. Symbols are spelled out (PDF_TEXT) and Latin letters
+    outside Western Europe lose their accent ("Valan\u010dius" -> "Valancius") instead of coming
+    out blank. Other scripts are left as they are."""
+    out = []
+    for ch in text.translate(PDF_TEXT):
+        if _in_pdf_fonts(ch):
+            out.append(ch)
+            continue
+        plain = _LATIN_EXTRA.get(ch) or "".join(
+            c for c in unicodedata.normalize("NFKD", ch) if not unicodedata.combining(c)
+        )
+        out.append(plain if plain and _in_pdf_fonts(plain) else ch)
+    return "".join(out)
 
 
 @dataclass
@@ -148,9 +175,7 @@ def to_pdf(report: CitedReport, meta: ExportMeta | None = None) -> bytes:
     from xhtml2pdf import pisa
 
     buffer = io.BytesIO()
-    result = pisa.CreatePDF(
-        to_html(report, meta).translate(PDF_TEXT), dest=buffer, encoding="utf-8"
-    )
+    result = pisa.CreatePDF(pdf_safe(to_html(report, meta)), dest=buffer, encoding="utf-8")
     if result.err:
         raise RuntimeError(f"PDF export failed with {result.err} errors")
     return buffer.getvalue()
