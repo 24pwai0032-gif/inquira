@@ -1,0 +1,50 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Install: backend",
+      "type": "shell",
+      "command": "uv sync",
+      "options": { "cwd": "${workspaceFolder}/backend" }
+    },
+    {
+      "label": "Install: frontend",
+      "type": "shell",
+      "command": "pnpm install",
+      "options": { "cwd": "${workspaceFolder}/frontend" }
+    },
+    {
+      "label": "Install: all",
+      "dependsOn": ["Install: backend", "Install: frontend"]
+    },
+    {
+      "label": "Test: backend",
+      "type": "shell",
+      "command": "uv run pytest",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "group": "test"
+    },
+    {
+      "label": "Lint: backend",
+      "type": "shell",
+      "command": "uv run ruff check . && uv run ruff format --check .",
+      "options": { "cwd": "${workspaceFolder}/backend" }
+    },
+    {
+      "label": "Lint: frontend",
+      "type": "shell",
+      "command": "pnpm lint",
+      "options": { "cwd": "${workspaceFolder}/frontend" }
+    },
+    {
+      "label": "Lint: all",
+      "dependsOn": ["Lint: backend", "Lint: frontend"]
+    },
+    {
+      "label": "Evals: quick (uses Groq quota)",
+      "type": "shell",
+      "command": "uv run python -m evals.run --depth quick --limit 10",
+      "options": { "cwd": "${workspaceFolder}/backend" }
+    }
+  ]
+}
