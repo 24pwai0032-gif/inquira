@@ -2,14 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
-## 2026-12-21 · Phase 0 (setup) · waiting on keys
+## 2026-12-21 · Phase 0 (setup) · gate passed
 
-- **Done:** git repo, folder skeleton, backend (uv, Python 3.12, settings for every `.env` var, `/api/health`), frontend (Next.js 16.5, Tailwind 4, ESLint, shadcn/ui Radix Nova, local Geist fonts), VS Code fixes, 6 Mermaid diagrams with PNGs, OpenAPI export, `scripts/check_groq.py`.
-- **Tested:** 15 backend tests pass (config, CORS, health, network guard); ruff clean; `uvicorn` served `/api/health` and `/docs`; `pnpm lint` and `pnpm build` pass; `next dev` served the page.
-- **Next:** you add keys to `backend/.env`, then `uv run python scripts/check_groq.py` closes the gate (3 Groq requests). Then Phase 1.
-- **Problems:** pnpm is not installed system-wide (needed for `pnpm dev` and the Full stack launch). Ports 3000 and 8000 are taken by other apps on this machine. `uuid-utils` pinned for Smart App Control (D3).
-- **Real Groq calls:** 0 this phase.
+- **Done:** git repo, folder skeleton, backend (uv, Python 3.12, settings for every `.env` var, `/api/health`), frontend (Next.js 16.5, Tailwind 4, ESLint, shadcn/ui Radix Nova, local Geist fonts), VS Code fixes, 6 Mermaid diagrams with PNGs, OpenAPI export, `check_groq.py` and `check_tavily.py`, keys in `.env`, pnpm 12.30.1 installed for the user.
+- **Tested:** 15 backend tests pass, ruff clean, `pnpm lint` and `pnpm build` pass. Gate: all 3 Groq tiers replied (`gpt-oss-120b`, `gpt-oss-20b`, `qwen/qwen3.8-27b`), Tavily key valid (0 of 1,000 credits used), uvicorn and `pnpm dev` both served pages when started the way the launch configs start them.
+- **Next:** Phase 1, the core pipeline in the terminal.
+- **Problems:** `llama-3.1-8b-instant` is no longer offered, small tier is Qwen (D20). Real limits are 100 requests/day and 8K tokens/min per model, so a Quick run must stay well under 100 calls per model. Ports 3000 and 8000 are used by other apps on this machine: stop them before the Full stack launch.
+- **Real Groq calls:** 3 (gate check). Tavily credits: 0.
 
-| Phase | Real Groq calls |
-| --- | --- |
-| 0 | 0 |
+| Phase | Real Groq calls | Tavily credits |
+| --- | --- | --- |
+| 0 | 3 | 0 |

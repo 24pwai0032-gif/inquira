@@ -1,12 +1,14 @@
 """Phase 0 gate: get one reply from each Groq model in .env and show its real limits.
 
-Run from backend/:  uv run python scripts/check_groq.py
+Run from backend/:  uv run python scripts/check_groq.py [--tier large|medium|small]
 
-Spends 3 Groq requests (one per tier) plus one free model-list call. Never prints the key.
+Spends one Groq request per tier checked (3 by default) plus one free model-list call.
+Never prints the key.
 Groq sends the per-day request limit and the per-minute token limit as response headers,
 so the output shows the numbers to copy into .env.
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -36,6 +38,11 @@ def _chat_body(model: str) -> dict:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Check Groq models in backend/.env.")
+    parser.add_argument("--tier", choices=TIERS, help="check one tier only (saves quota)")
+    args = parser.parse_args()
+    tiers = (args.tier,) if args.tier else TIERS
+
     settings: Settings = get_settings()
     if not settings.has_groq_key:
         print("GROQ_API_KEY is empty in backend/.env. Add your free key from console.groq.com.")
@@ -50,7 +57,7 @@ def main() -> int:
             return 1
         available = {m["id"] for m in models.json().get("data", [])}
 
-        for tier in TIERS:
+        for tier in tiers:
             model = getattr(settings, f"model_{tier}").strip()
             print(f"\n[{tier}] MODEL_{tier.upper()}={model or '(empty)'}")
             if not model:

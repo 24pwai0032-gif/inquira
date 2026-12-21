@@ -17,8 +17,17 @@ uv `constraint-dependencies` entry in `backend/pyproject.toml`. Lift it once 1.3
 
 **D4. `.env.example` changes.** Comments moved to their own lines (VS Code's `envFile` parser keeps a
 trailing `# ...` as part of the value). Added `TPD_*` (tokens/day), which the spec's limit table lists
-but the file lacked. `MODEL_SMALL` now defaults to `llama-3.1-8b-instant`; `scripts/check_groq.py`
-confirms whether a key can use it.
+but the file lacked. `MODEL_SMALL` was empty; see D20.
+
+**D20. Small tier is `qwen/qwen3.8-27b`.** `llama-3.1-8b-instant` is no longer offered to this Groq
+account. Of the 11 models the key can use, the only other general chat model is Qwen (the rest are an
+Arabic model, a safety classifier, prompt guards and speech models). It has its own daily budget, which
+is the point of tiers. Real limits read from Groq's headers on 2026-12-21, all three tiers: 100
+requests/day and 8,000 tokens/min. RPM (10) and TPD (200K) are the spec's numbers; Groq does not send
+them as headers, so confirm them on the console's Limits page.
+
+**D21. Tavily key checked through its usage endpoint** (`scripts/check_tavily.py`), which spends no
+search credits. Plan: Researcher (free), 1,000 credits a month.
 
 **D5. Fonts ship with the app, never from Google at build time.** The first `next build` failed because
 `fonts.gstatic.com` timed out (`next/font/google` downloads fonts during the build). Geist now comes from

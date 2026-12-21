@@ -50,7 +50,7 @@ def test_env_example_loads_with_spec_defaults() -> None:
     assert not s.has_groq_key
     assert not s.has_tavily_key
     assert s.model_for_tier("large") == "openai/gpt-oss-120b"
-    assert s.model_for_tier("small") == "llama-3.1-8b-instant"
+    assert s.model_for_tier("small") == "qwen/qwen3.8-27b"
     assert s.max_research_rounds == 2
     assert s.max_revisions == 2
     assert s.review_pass_score == 0.75

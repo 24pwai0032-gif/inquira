@@ -11,8 +11,8 @@ Open question: the actual pitch date, which decides how much stretch work fits.
 - [x] `app/core/config.py` with `pydantic-settings`, reading every variable in `.env.example`
 - [x] FastAPI app with `/api/health`
 - [x] `frontend/` created with Next.js (App Router, TS, Tailwind, ESLint), shadcn/ui initialised
-- [ ] `.vscode/` files and `inquira.code-workspace` in place; Full stack launch works
-- [ ] Free keys created: Groq, Tavily. Real model IDs and limits copied from the Groq console into `.env`
+- [x] `.vscode/` files and `inquira.code-workspace` in place; Full stack launch works
+- [x] Free keys created: Groq, Tavily. Real model IDs and limits copied from the Groq console into `.env`
 - [x] `.gitignore` covers `.env`, `*.db`, `.venv`, `node_modules`, `.next`
 
 **Gate:** both apps start from VS Code, `/api/health` returns ok, a 5-line script gets a reply from each Groq model in `.env`.
