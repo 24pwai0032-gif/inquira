@@ -15,6 +15,7 @@ import asyncio
 import copy
 import json
 import math
+import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -30,6 +31,7 @@ from app.core.config import (
     DEFAULT_TEMPERATURE,
     FALLBACK_TIER,
     RATE_LIMIT_RETRIES,
+    SPILL_OVER_WAIT_S,
     Settings,
     Tier,
 )
@@ -45,6 +47,7 @@ Sleep = Callable[[float], Any]
 MAX_RETRY_AFTER_S = 60.0
 # Room left in tokens/min after the prompt, so the request never exceeds TPM.
 TPM_SAFETY_MARGIN = 200
+OTPM_SAFETY_MARGIN = 100
 MIN_OUTPUT_TOKENS = 400
 
 
@@ -240,7 +243,8 @@ class Reservation:
 
 
 class SlidingWindowLimiter:
-    """Requests/min and tokens/min over a sliding 60 s window, for one model.
+    """Requests/min, tokens/min and (when the model has one) output tokens/min over a sliding
+    60 s window, for one model.
 
     acquire() reserves the estimated tokens; settle() replaces the estimate with the real count.
     Waiters are served in order (one lock), which keeps parallel agents fair.
@@ -251,16 +255,18 @@ class SlidingWindowLimiter:
         rpm: int,
         tpm: int,
         *,
+        otpm: int = 0,
         window_s: float = 60.0,
         clock: Clock = time.monotonic,
         sleep: Sleep = asyncio.sleep,
     ) -> None:
         self.rpm = rpm
         self.tpm = tpm
+        self.otpm = otpm
         self._window = window_s
         self._clock = clock
         self._sleep = sleep
-        self._events: deque[list[float]] = deque()  # [timestamp, tokens]
+        self._events: deque[list[float]] = deque()  # [timestamp, tokens, output tokens]
         self._blocked_until = 0.0
         self._lock = asyncio.Lock()
 
@@ -268,7 +274,18 @@ class SlidingWindowLimiter:
         while self._events and self._events[0][0] + self._window <= now:
             self._events.popleft()
 
-    def wait_needed(self, tokens: int) -> float:
+    def _window_wait(self, events: list[list[float]], idx: int, need: int, cap: int) -> float:
+        used = sum(e[idx] for e in events)
+        if used + need <= cap:
+            return 0.0
+        excess, freed = used + need - cap, 0.0
+        for e in events:
+            freed += e[idx]
+            if freed >= excess:
+                return e[0] + self._window - self._clock()
+        return 0.0
+
+    def wait_needed(self, tokens: int, out_tokens: int = 0) -> float:
         now = self._clock()
         self._prune(now)
         wait = max(0.0, self._blocked_until - now)
@@ -276,36 +293,43 @@ class SlidingWindowLimiter:
         if len(events) >= self.rpm:
             oldest_needed = events[len(events) - self.rpm]
             wait = max(wait, oldest_needed[0] + self._window - now)
-        used = sum(e[1] for e in events)
-        if used + tokens > self.tpm:
-            excess, freed = used + tokens - self.tpm, 0.0
-            for ts, tok in events:
-                freed += tok
-                if freed >= excess:
-                    wait = max(wait, ts + self._window - now)
-                    break
+        wait = max(wait, self._window_wait(events, 1, tokens, self.tpm))
+        if self.otpm and out_tokens:
+            wait = max(wait, self._window_wait(events, 2, out_tokens, self.otpm))
         return wait
 
     async def acquire(
-        self, tokens: int, on_wait: Callable[[float], None] | None = None
+        self,
+        tokens: int,
+        on_wait: Callable[[float], None] | None = None,
+        *,
+        out_tokens: int = 0,
     ) -> Reservation:
         if tokens > self.tpm:
             raise RequestTooLarge(f"request needs about {tokens} tokens, limit is {self.tpm}/min")
+        if self.otpm and out_tokens > self.otpm:
+            raise RequestTooLarge(
+                f"request may write {out_tokens} tokens, output limit is {self.otpm}/min"
+            )
         waited = 0.0
         async with self._lock:
-            while (wait := self.wait_needed(tokens)) > 0:
+            while (wait := self.wait_needed(tokens, out_tokens)) > 0:
                 wait += 0.05
                 if on_wait:
                     on_wait(wait)
                 await self._sleep(wait)
                 waited += wait
-            entry = [self._clock(), float(tokens)]
+            entry = [self._clock(), float(tokens), float(out_tokens)]
             self._events.append(entry)
             return Reservation(entry, waited)
 
     @staticmethod
-    def settle(reservation: Reservation, actual_tokens: int) -> None:
+    def settle(
+        reservation: Reservation, actual_tokens: int, actual_out_tokens: int | None = None
+    ) -> None:
         reservation.entry[1] = float(actual_tokens)
+        if actual_out_tokens is not None:
+            reservation.entry[2] = float(actual_out_tokens)
 
     def block_for(self, seconds: float) -> None:
         self._blocked_until = max(self._blocked_until, self._clock() + seconds)
@@ -423,7 +447,7 @@ class LLMService:
         if model not in self._limiters:
             limits = self.settings.limits_for_tier(tier)
             self._limiters[model] = SlidingWindowLimiter(
-                limits.rpm, limits.tpm, clock=self._clock, sleep=self._sleep
+                limits.rpm, limits.tpm, otpm=limits.otpm, clock=self._clock, sleep=self._sleep
             )
         return self._limiters[model]
 
@@ -442,12 +466,18 @@ class LLMService:
         warnings: list[str],
     ) -> tuple[LLMResponse, str]:
         errors: list[str] = []
-        for i, route in enumerate((tier, FALLBACK_TIER[tier])):
+        routes = (tier, FALLBACK_TIER[tier])
+        for i, route in enumerate(routes):
             model = self.settings.model_for_tier(route)
             limits = self.settings.limits_for_tier(route)
             today = await self.usage.today(model)
             if today.requests >= limits.rpd:
                 errors.append(f"{model} used all {limits.rpd} requests for today")
+                continue
+            if i == 0 and await self._should_spill(
+                model, route, routes[1], messages, schema, max_out, temperature
+            ):
+                errors.append(f"{model} is busy for more than {SPILL_OVER_WAIT_S:.0f}s")
                 continue
             try:
                 response = await self._call_model(
@@ -492,6 +522,64 @@ class LLMService:
         reasoning = self.settings.reasoning_effort if model.startswith("openai/gpt-oss") else None
         return LLMRequest(model, msgs, response_format, max_out, temperature, reasoning)
 
+    def _fit(
+        self,
+        model: str,
+        tier: Tier,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel],
+        max_out: int,
+        temperature: float,
+    ) -> tuple[LLMRequest, int]:
+        """Build the request and shrink max_tokens so it fits tokens/min and output tokens/min."""
+        limiter = self.limiter(model, tier)
+        request = self._request(model, messages, schema, max_out, temperature)
+        prompt_est = estimate_tokens(json.dumps(request.messages, ensure_ascii=False))
+        room = limiter.tpm - prompt_est - TPM_SAFETY_MARGIN
+        if limiter.otpm:
+            room = min(room, limiter.otpm - OTPM_SAFETY_MARGIN)
+        if room < MIN_OUTPUT_TOKENS:
+            raise LLMCallFailed(
+                f"{model}: prompt (about {prompt_est} tokens) leaves no room for an answer "
+                f"inside its per-minute token limits. Trim the inputs."
+            )
+        request.max_tokens = min(request.max_tokens, room)
+        return request, prompt_est
+
+    async def _should_spill(
+        self,
+        model: str,
+        tier: Tier,
+        fallback_tier: Tier,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel],
+        max_out: int,
+        temperature: float,
+    ) -> bool:
+        """True when the agent's model would make it wait long and the fallback is free now."""
+        try:
+            request, prompt_est = self._fit(model, tier, messages, schema, max_out, temperature)
+        except LLMCallFailed:
+            return False
+        out = request.max_tokens if self.limiter(model, tier).otpm else 0
+        if self.limiter(model, tier).wait_needed(prompt_est + request.max_tokens, out) <= (
+            SPILL_OVER_WAIT_S
+        ):
+            return False
+        fb_model = self.settings.model_for_tier(fallback_tier)
+        fb_limits = self.settings.limits_for_tier(fallback_tier)
+        if (await self.usage.today(fb_model)).requests >= fb_limits.rpd:
+            return False
+        try:
+            fb_request, fb_est = self._fit(
+                fb_model, fallback_tier, messages, schema, max_out, temperature
+            )
+        except LLMCallFailed:
+            return False
+        fb_limiter = self.limiter(fb_model, fallback_tier)
+        fb_out = fb_request.max_tokens if fb_limiter.otpm else 0
+        return fb_limiter.wait_needed(fb_est + fb_request.max_tokens, fb_out) == 0
+
     async def _call_model(
         self,
         model: str,
@@ -504,20 +592,15 @@ class LLMService:
         limiter = self.limiter(model, tier)
         attempt = 0
         while True:
-            request = self._request(model, messages, schema, max_out, temperature)
-            prompt_est = estimate_tokens(json.dumps(request.messages))
-            room = limiter.tpm - prompt_est - TPM_SAFETY_MARGIN
-            if room < MIN_OUTPUT_TOKENS:
-                raise LLMCallFailed(
-                    f"{model}: prompt (about {prompt_est} tokens) leaves no room for an answer "
-                    f"inside {limiter.tpm} tokens/min. Trim the inputs."
-                )
-            request.max_tokens = min(request.max_tokens, room)
+            request, prompt_est = self._fit(model, tier, messages, schema, max_out, temperature)
+            out_reserved = request.max_tokens if limiter.otpm else 0
 
             def _announce(wait: float, m: str = model) -> None:
                 emit("rate_limited", model=m, wait_s=round(wait, 1))
 
-            reservation = await limiter.acquire(prompt_est + request.max_tokens, _announce)
+            reservation = await limiter.acquire(
+                prompt_est + request.max_tokens, _announce, out_tokens=out_reserved
+            )
             try:
                 response = await self.client.complete(request)
             except SchemaUnsupported as exc:
@@ -528,7 +611,20 @@ class LLMService:
                     continue
                 raise LLMCallFailed(f"{model}: {exc}") from exc
             except RateLimited as exc:
-                limiter.settle(reservation, 0)
+                limiter.settle(reservation, 0, 0)
+                message = str(exc)
+                if "too large" in message.lower():
+                    learned = _otpm_limit(message)
+                    if learned and attempt < RATE_LIMIT_RETRIES and learned != limiter.otpm:
+                        limiter.otpm = learned
+                        emit(
+                            "warning",
+                            message=f"{model} allows {learned} output tokens/min. "
+                            f"Set OTPM_{tier.upper()}={learned} in backend/.env.",
+                        )
+                        attempt += 1
+                        continue
+                    raise RouteFailed(f"{model}: request too large for its limits") from exc
                 wait = exc.retry_after if exc.retry_after is not None else 2.0 * 2**attempt
                 if wait > MAX_RETRY_AFTER_S or attempt >= RATE_LIMIT_RETRIES:
                     raise RouteFailed(f"{model} rate limited ({exc})") from exc
@@ -549,6 +645,12 @@ class LLMService:
                 limiter.settle(reservation, prompt_est + request.max_tokens)
                 await self.usage.record(model, tokens=prompt_est)
                 raise
-            limiter.settle(reservation, response.total_tokens)
+            limiter.settle(reservation, response.total_tokens, response.output_tokens)
             await self.usage.record(model, tokens=response.total_tokens)
             return response
+
+
+def _otpm_limit(message: str) -> int | None:
+    """Read 'output tokens per minute (OTPM): Limit 1000' from a Groq 429 message."""
+    match = re.search(r"\(OTPM\):\s*Limit\s+(\d+)", message)
+    return int(match.group(1)) if match else None

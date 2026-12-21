@@ -20,3 +20,11 @@ def test_values_are_filled_and_models_become_json() -> None:
     text = render_prompt("planner", {"clarified_goal": goal, "depth": "quick"})
     assert '"goal":"Effect of X"' in text
     assert "{depth}" not in text and "Depth: quick" in text
+
+
+def test_clean_text_removes_em_dashes_and_odd_spaces() -> None:
+    from app.agents.base import clean_text
+
+    text = "AI\u2011driven tutors \u2014 like Maya\u2014help 86\u202f% of users"
+    assert clean_text(text) == "AI-driven tutors, like Maya, help 86 % of users"
+    assert clean_text("2019\u20132023") == "2019\u20132023"  # en dash in ranges stays

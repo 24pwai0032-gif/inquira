@@ -59,6 +59,9 @@ RESULTS_PER_SUB_QUESTION = 6
 
 # 429 handling (docs/05-free-tier-groq.md): retry 3 times, then the fallback tier once.
 RATE_LIMIT_RETRIES = 3
+# If the agent's own model would make it wait longer than this, and the fallback tier's model
+# is free right now, use the fallback instead of waiting (D24).
+SPILL_OVER_WAIT_S = 15.0
 
 
 class ModelLimits(BaseModel):
@@ -68,6 +71,7 @@ class ModelLimits(BaseModel):
     rpd: int
     tpm: int
     tpd: int
+    otpm: int = 0  # output tokens/min; 0 = no separate output limit
 
 
 class Settings(BaseSettings):
@@ -96,6 +100,10 @@ class Settings(BaseSettings):
     rpd_small: PositiveInt = 100
     tpm_small: PositiveInt = 8000
     tpd_small: PositiveInt = 200_000
+    # Output tokens/min. Some Groq models have one (qwen/qwen3.8-27b: 1000). 0 = none.
+    otpm_large: int = Field(default=0, ge=0)
+    otpm_medium: int = Field(default=0, ge=0)
+    otpm_small: int = Field(default=0, ge=0)
     max_prompt_tokens: PositiveInt = 5000
     # gpt-oss models only: low keeps reasoning tokens inside the tokens/min budget.
     reasoning_effort: Literal["low", "medium", "high"] = "low"
@@ -151,6 +159,7 @@ class Settings(BaseSettings):
             rpd=getattr(self, f"rpd_{tier}"),
             tpm=getattr(self, f"tpm_{tier}"),
             tpd=getattr(self, f"tpd_{tier}"),
+            otpm=getattr(self, f"otpm_{tier}"),
         )
 
     def tier_for_agent(self, agent: str) -> Tier:

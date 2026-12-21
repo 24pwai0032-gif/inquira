@@ -28,4 +28,5 @@ Return JSON that matches the schema: title, summary, sections (title + markdown)
 # Boundaries
 - No citation markers for ids not in the claims.
 - No headings inside a section's markdown other than `###` sub-headings when really needed.
+- No em dashes. Use commas, colons or full stops instead.
 - No references list. The Citation Agent builds it.

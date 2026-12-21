@@ -66,6 +66,20 @@ def get_deps(config: RunnableConfig) -> Deps:
         raise AgentError("runner", "deps missing from the run config") from exc
 
 
+_EM_DASH = re.compile(r"\s*[\u2014\u2015]\s*")
+
+
+def clean_text(text: str) -> str:
+    """House style for agent-written text: no em dashes, plain hyphens and spaces.
+
+    gpt-oss writes em dashes, non-breaking hyphens (U+2011) and narrow spaces (U+202F); the
+    last two can also be missing from PDF fonts.
+    """
+    text = text.replace("\u2011", "-").replace("\u2010", "-")
+    text = text.replace("\u202f", " ").replace("\u00a0", " ")
+    return _EM_DASH.sub(", ", text)
+
+
 def truncate(text: str, limit: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 12].rstrip() + " [truncated]"

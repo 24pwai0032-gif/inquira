@@ -8,7 +8,7 @@ Writes draft (title, summary, sections: D22), draft_sections and revision.
 
 from langchain_core.runnables import RunnableConfig
 
-from app.agents.base import AgentSpan, get_deps, render_prompt, truncate
+from app.agents.base import AgentSpan, clean_text, get_deps, render_prompt, truncate
 from app.graph.state import ResearchState
 from app.schemas.agents import DraftSection, OutlineSection, Review, VerifiedClaim, WriterOutput
 from app.services.llm import estimate_tokens
@@ -116,6 +116,14 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
         else:
             draft = await span.llm(WriterOutput, base)
 
+        draft = WriterOutput(
+            title=clean_text(draft.title),
+            summary=clean_text(draft.summary),
+            sections=[
+                DraftSection(title=clean_text(s.title), markdown=clean_text(s.markdown))
+                for s in draft.sections
+            ],
+        )
         for section in draft.sections:
             span.event("section_written", title=section.title)
         span.log(f"Draft has {len(draft.sections)} sections")

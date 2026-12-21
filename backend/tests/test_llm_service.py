@@ -184,3 +184,56 @@ async def test_agent_temperature(setup) -> None:
     await ask(llm, agent="planner")
     await ask(llm, agent="writer")
     assert [r.temperature for r in client.requests] == [0.2, 0.4]
+
+
+OTPM_429 = (
+    "Error code: 429 - Request too large for model `qwen/qwen3.8-27b` on output tokens per "
+    "minute (OTPM): Limit 500, Requested 1148. Reduce max_tokens and try again."
+)
+TPM_429 = (
+    "Error code: 429 - Request too large for model `openai/gpt-oss-120b` on tokens per minute "
+    "(TPM): Limit 8000, Requested 9100."
+)
+
+
+async def test_otpm_caps_max_tokens(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), otpm_small=1000)
+    await ask(llm, agent="web_researcher")
+    assert client.requests[0].max_tokens <= 900
+
+
+async def test_otpm_is_learned_from_a_429_and_retried_at_once(setup) -> None:
+    llm, client, clock, _ = await setup(RateLimited(OTPM_429), reply(GOOD))
+    result = await ask(llm, agent="web_researcher")
+    assert [r.model for r in client.requests] == ["qwen/qwen3.8-27b"] * 2
+    assert client.requests[1].max_tokens <= 400
+    assert clock.sleeps == []
+    assert llm.limiter("qwen/qwen3.8-27b", "small").otpm == 500
+    assert result.model == "qwen/qwen3.8-27b"
+
+
+async def test_request_too_large_for_tpm_goes_to_fallback_without_waiting(setup) -> None:
+    llm, client, clock, _ = await setup(RateLimited(TPM_429), reply(GOOD))
+    result = await ask(llm)
+    assert result.model == "openai/gpt-oss-20b"
+    assert clock.sleeps == []
+
+
+async def test_busy_model_spills_to_a_free_fallback(setup) -> None:
+    llm, client, clock, _ = await setup(reply(GOOD), reply(GOOD), rpm_large=1, cache=False)
+    await ask(llm, user="first")
+    second = await ask(llm, user="second")
+    assert [r.model for r in client.requests] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert second.model == "openai/gpt-oss-20b"
+    assert clock.sleeps == []
+
+
+async def test_no_spill_when_the_fallback_is_busy_too(setup) -> None:
+    llm, client, clock, _ = await setup(
+        reply(GOOD), reply(GOOD), reply(GOOD), rpm_large=1, rpm_medium=1, cache=False
+    )
+    await ask(llm, agent="planner", user="a")
+    await ask(llm, agent="clarifier", user="b")  # medium model now busy too
+    await ask(llm, agent="planner", user="c")
+    assert [r.model for r in client.requests][-1] == "openai/gpt-oss-120b"
+    assert clock.sleeps and clock.sleeps[-1] == pytest.approx(60.05, abs=0.1)

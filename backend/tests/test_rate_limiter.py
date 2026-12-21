@@ -66,3 +66,20 @@ async def test_on_wait_is_told_how_long() -> None:
     await lim.acquire(10)
     await lim.acquire(10, waits.append)
     assert waits and waits[0] == pytest.approx(60.05, abs=0.01)
+
+
+async def test_output_tokens_per_minute_window() -> None:
+    clock = FakeClock()
+    lim = SlidingWindowLimiter(10, 10_000, otpm=1000, clock=clock, sleep=clock.sleep)
+    first = await lim.acquire(1000, out_tokens=900)
+    lim.settle(first, 600, 400)
+    r = await lim.acquire(1000, out_tokens=600)  # 400 + 600 fits
+    assert r.waited_s == 0
+    r = await lim.acquire(1000, out_tokens=600)  # 1000 + 600 does not
+    assert r.waited_s == pytest.approx(60.05, abs=0.01)
+
+
+async def test_output_bigger_than_otpm_is_refused() -> None:
+    lim = SlidingWindowLimiter(10, 10_000, otpm=500, clock=FakeClock())
+    with pytest.raises(RequestTooLarge):
+        await lim.acquire(100, out_tokens=501)
