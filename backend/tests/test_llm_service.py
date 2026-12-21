@@ -1,0 +1,186 @@
+"""LLMService: cache, quota, limiter, 429 retry, fallback tier, schema mode and validation retry."""
+
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+from app.services.llm import (
+    LLMCallFailed,
+    OutputRejected,
+    RateLimited,
+    SchemaUnsupported,
+    TransientError,
+)
+from tests.fakes import FakeClock, ScriptedLLMClient, make_services, make_settings, reply
+
+
+class Answer(BaseModel):
+    text: str
+    score: float
+
+
+GOOD = {"text": "ok", "score": 0.5}
+
+
+@pytest.fixture
+async def setup(tmp_path: Path):
+    created = []
+
+    async def _make(*results, cache=True, **overrides):
+        settings = make_settings(tmp_path, **overrides)
+        client = ScriptedLLMClient(*results)
+        clock = FakeClock()
+        services = await make_services(settings, client, clock=clock, cache=cache)
+        created.append(services)
+        return services.deps.llm, client, clock, services
+
+    yield _make
+    for s in created:
+        await s.close()
+
+
+async def ask(llm, agent: str = "planner", user: str = "go"):
+    return await llm.structured(agent=agent, schema=Answer, system="Return JSON.", user=user)
+
+
+async def test_valid_output_is_parsed_and_counted(setup) -> None:
+    llm, client, _, services = await setup(reply(GOOD, tokens=120))
+    result = await ask(llm)
+    assert result.value == Answer(**GOOD)
+    assert (result.calls, result.tokens, result.cached) == (1, 120, False)
+    assert result.model == "openai/gpt-oss-120b"
+    usage = await services.deps.usage.today("openai/gpt-oss-120b")
+    assert (usage.requests, usage.tokens) == (1, 120)
+
+
+async def test_cache_hit_makes_no_call(setup) -> None:
+    llm, client, _, services = await setup(reply(GOOD))
+    await ask(llm)
+    second = await ask(llm)
+    assert second.cached and second.calls == 0
+    assert len(client.requests) == 1
+    assert (await services.deps.usage.today("openai/gpt-oss-120b")).requests == 1
+
+
+async def test_cache_off_calls_again(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), reply(GOOD), cache=False)
+    await ask(llm)
+    await ask(llm)
+    assert len(client.requests) == 2
+
+
+async def test_invalid_output_is_retried_once_with_the_error(setup) -> None:
+    llm, client, *_ = await setup(reply({"text": "missing score"}), reply(GOOD))
+    result = await ask(llm)
+    assert result.value.score == 0.5
+    assert result.calls == 2
+    retry = client.requests[1].messages
+    assert retry[-2]["role"] == "assistant"
+    assert "score" in retry[-1]["content"] and "Answer" in retry[-1]["content"]
+
+
+async def test_output_in_code_fences_is_accepted(setup) -> None:
+    llm, *_ = await setup(reply('```json\n{"text": "ok", "score": 1}\n```'))
+    assert (await ask(llm)).value.score == 1
+
+
+async def test_two_invalid_outputs_fail_clearly(setup) -> None:
+    llm, *_ = await setup(reply("not json"), reply({"text": "still no score"}))
+    with pytest.raises(LLMCallFailed, match="after one retry"):
+        await ask(llm)
+
+
+async def test_groq_json_validation_failure_counts_as_invalid_output(setup) -> None:
+    llm, client, *_ = await setup(OutputRejected("bad", '{"text": 1'), reply(GOOD))
+    result = await ask(llm)
+    assert result.calls == 2
+    assert '{"text": 1' in client.requests[1].messages[-2]["content"]
+
+
+async def test_429_waits_for_retry_after_then_succeeds(setup) -> None:
+    llm, client, clock, _ = await setup(RateLimited("slow down", retry_after=7), reply(GOOD))
+    result = await ask(llm)
+    assert result.value.text == "ok"
+    assert any(s == pytest.approx(7.05, abs=0.01) for s in clock.sleeps)
+    assert len(client.requests) == 2
+
+
+async def test_429_three_retries_then_fallback_tier(setup) -> None:
+    llm, client, *_ = await setup(*[RateLimited("busy", retry_after=1)] * 4, reply(GOOD))
+    result = await ask(llm)
+    assert [r.model for r in client.requests] == ["openai/gpt-oss-120b"] * 4 + [
+        "openai/gpt-oss-20b"
+    ]
+    assert result.model == "openai/gpt-oss-20b"
+    assert any("fallback" in w for w in result.warnings)
+
+
+async def test_long_retry_after_means_daily_limit_so_switch_now(setup) -> None:
+    llm, client, clock, _ = await setup(RateLimited("day used", retry_after=3600), reply(GOOD))
+    result = await ask(llm)
+    assert result.model == "openai/gpt-oss-20b"
+    assert all(s < 60 for s in clock.sleeps)
+
+
+async def test_transient_errors_back_off_and_retry(setup) -> None:
+    llm, client, clock, _ = await setup(TransientError("timeout"), reply(GOOD))
+    assert (await ask(llm)).value.text == "ok"
+    assert clock.sleeps and clock.sleeps[0] == 2.0
+
+
+async def test_daily_quota_used_goes_straight_to_fallback(setup) -> None:
+    llm, client, _, services = await setup(reply(GOOD), rpd_large=5)
+    await services.deps.usage.record("openai/gpt-oss-120b", requests=5)
+    result = await ask(llm)
+    assert [r.model for r in client.requests] == ["openai/gpt-oss-20b"]
+    assert result.model == "openai/gpt-oss-20b"
+
+
+async def test_both_tiers_exhausted_fails_clearly(setup) -> None:
+    llm, client, _, services = await setup(rpd_large=1, rpd_medium=1)
+    await services.deps.usage.record("openai/gpt-oss-120b")
+    await services.deps.usage.record("openai/gpt-oss-20b")
+    with pytest.raises(LLMCallFailed, match="No model could serve"):
+        await ask(llm)
+    assert client.requests == []
+
+
+async def test_schema_unsupported_switches_model_to_json_object(setup) -> None:
+    llm, client, *_ = await setup(SchemaUnsupported("json_schema not supported"), reply(GOOD))
+    await ask(llm)
+    first, second = client.requests
+    assert first.response_format["type"] == "json_schema"
+    assert second.response_format == {"type": "json_object"}
+    assert '"score"' in second.messages[-1]["content"]
+    assert llm.mode_for("openai/gpt-oss-120b") == "json_object"
+
+
+async def test_prompt_over_budget_is_refused_before_calling(setup) -> None:
+    llm, client, *_ = await setup(max_prompt_tokens=50)
+    with pytest.raises(LLMCallFailed, match="MAX_PROMPT_TOKENS"):
+        await llm.structured(agent="planner", schema=Answer, system="x" * 400, user="go")
+    assert client.requests == []
+
+
+async def test_max_tokens_shrinks_to_fit_tpm(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), tpm_large=2000)
+    await ask(llm)
+    request = client.requests[0]
+    assert request.max_tokens <= 2000 - 200
+
+
+async def test_reasoning_effort_only_for_gpt_oss(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), reply(GOOD), cache=False)
+    await ask(llm, agent="planner")
+    await ask(llm, agent="web_researcher")
+    assert client.requests[0].reasoning_effort == "low"
+    assert client.requests[1].model == "qwen/qwen3.8-27b"
+    assert client.requests[1].reasoning_effort is None
+
+
+async def test_agent_temperature(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), reply(GOOD), cache=False)
+    await ask(llm, agent="planner")
+    await ask(llm, agent="writer")
+    assert [r.temperature for r in client.requests] == [0.2, 0.4]

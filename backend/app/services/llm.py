@@ -1,1 +1,554 @@
-"""Model factory, per-model rate limiter, 429 handling, fallback tier. Built in Phase 1."""
+"""LLM layer (docs/05-free-tier-groq.md, implementation rules 1 to 9).
+
+Every agent LLM call goes through LLMService.structured():
+1. The response cache is checked first (no quota spent on a hit).
+2. The daily request count for the model is checked against RPD.
+3. A per-model sliding-window limiter waits until requests/min and tokens/min both have room.
+4. 429: wait for retry-after (or back off) and retry up to 3 times, then try the fallback tier.
+5. Output is requested as json_schema; a model that rejects it is switched to json_object.
+6. Output is validated with Pydantic. One retry shows the model its own error. Then it fails.
+
+Tools never call the LLM, and the LLM never calls tools.
+"""
+
+import asyncio
+import copy
+import json
+import math
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, ValidationError
+
+from app.core.config import (
+    AGENT_MAX_OUTPUT_TOKENS,
+    AGENT_TEMPERATURE,
+    DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_TEMPERATURE,
+    FALLBACK_TIER,
+    RATE_LIMIT_RETRIES,
+    Settings,
+    Tier,
+)
+from app.services.cache import LLMResponseCache
+from app.services.events import emit
+from app.services.usage import UsageTracker
+
+Mode = Literal["json_schema", "json_object"]
+Clock = Callable[[], float]
+Sleep = Callable[[float], Any]
+
+# A 429 asking us to wait longer than this means the daily budget is gone: switch models.
+MAX_RETRY_AFTER_S = 60.0
+# Room left in tokens/min after the prompt, so the request never exceeds TPM.
+TPM_SAFETY_MARGIN = 200
+MIN_OUTPUT_TOKENS = 400
+
+
+# ---------------------------------------------------------------- errors
+
+
+class LLMError(Exception):
+    """Base class for LLM layer errors."""
+
+
+class RateLimited(LLMError):
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class OutputRejected(LLMError):
+    """Groq refused the generation because it was not valid JSON for the schema."""
+
+    def __init__(self, message: str, failed_generation: str | None = None) -> None:
+        super().__init__(message)
+        self.failed_generation = failed_generation or ""
+
+
+class SchemaUnsupported(LLMError):
+    """The model does not accept response_format json_schema (or this schema)."""
+
+
+class RequestTooLarge(LLMError):
+    """Prompt plus output cannot fit inside the model's tokens/min."""
+
+
+class TransientError(LLMError):
+    """Network error, timeout or 5xx."""
+
+
+class RouteFailed(LLMError):
+    """One model could not serve the request; the fallback tier may still work."""
+
+
+class LLMCallFailed(LLMError):
+    """The call failed for good. Agents turn this into AgentError."""
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token count: characters / 4 (docs/05-free-tier-groq.md, rule 1)."""
+    return math.ceil(len(text) / 4)
+
+
+def inline_schema(model: type[BaseModel]) -> dict[str, Any]:
+    """Pydantic JSON schema with every $ref inlined (no $defs), which every model accepts."""
+    schema = model.model_json_schema()
+    defs = schema.pop("$defs", {})
+
+    def resolve(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                name = node["$ref"].split("/")[-1]
+                merged = {
+                    **copy.deepcopy(defs[name]),
+                    **{k: v for k, v in node.items() if k != "$ref"},
+                }
+                return resolve(merged)
+            return {k: resolve(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [resolve(v) for v in node]
+        return node
+
+    return resolve(schema)
+
+
+def extract_json(content: str) -> str:
+    """Strip code fences or chatter around a JSON object."""
+    text = content.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    start, end = text.find("{"), text.rfind("}")
+    return text[start : end + 1] if start != -1 and end > start else text
+
+
+def _short(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit] + " [truncated]"
+
+
+# ---------------------------------------------------------------- client
+
+
+@dataclass
+class LLMRequest:
+    model: str
+    messages: list[dict[str, str]]
+    response_format: dict[str, Any]
+    max_tokens: int
+    temperature: float
+    reasoning_effort: str | None = None
+
+
+@dataclass
+class LLMResponse:
+    content: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+class LLMClient(Protocol):
+    async def complete(self, request: LLMRequest) -> LLMResponse: ...
+
+
+class GroqClient:
+    """Real client through langchain-groq. The SDK's own retries are off: LLMService owns them."""
+
+    def __init__(self, api_key: str, *, timeout: float = 90.0) -> None:
+        self._api_key = api_key
+        self._timeout = timeout
+        self._models: dict[str, Any] = {}
+
+    def _chat(self, model: str) -> Any:
+        if model not in self._models:
+            from langchain_groq import ChatGroq
+
+            self._models[model] = ChatGroq(
+                model=model, api_key=self._api_key, max_retries=0, timeout=self._timeout
+            )
+        return self._models[model]
+
+    async def complete(self, request: LLMRequest) -> LLMResponse:
+        import groq
+
+        kwargs: dict[str, Any] = {
+            "response_format": request.response_format,
+            "max_tokens": request.max_tokens,
+            "temperature": request.temperature,
+        }
+        if request.reasoning_effort:
+            kwargs["reasoning_effort"] = request.reasoning_effort
+        try:
+            msg = await self._chat(request.model).ainvoke(request.messages, **kwargs)
+        except groq.RateLimitError as exc:
+            raise RateLimited(str(exc), _retry_after(exc.response.headers)) from exc
+        except groq.BadRequestError as exc:
+            body = _error_body(exc)
+            text = str(body.get("message", exc))
+            if body.get("code") == "json_validate_failed":
+                raise OutputRejected(text, body.get("failed_generation")) from exc
+            if "response_format" in text or "json_schema" in text or "schema" in text.lower():
+                raise SchemaUnsupported(text) from exc
+            raise LLMCallFailed(f"Groq rejected the request: {text}") from exc
+        except groq.APIStatusError as exc:
+            if exc.status_code == 413:
+                raise RequestTooLarge(str(exc)) from exc
+            if exc.status_code >= 500:
+                raise TransientError(str(exc)) from exc
+            raise LLMCallFailed(f"Groq error {exc.status_code}: {exc}") from exc
+        except (groq.APIConnectionError, groq.APITimeoutError) as exc:
+            raise TransientError(str(exc)) from exc
+
+        usage = getattr(msg, "usage_metadata", None) or {}
+        content = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
+        return LLMResponse(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+
+
+def _retry_after(headers: Any) -> float | None:
+    value = headers.get("retry-after") if headers is not None else None
+    try:
+        return float(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def _error_body(exc: Any) -> dict[str, Any]:
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        return inner if isinstance(inner, dict) else {}
+    return {}
+
+
+# ---------------------------------------------------------------- rate limiter
+
+
+@dataclass
+class Reservation:
+    entry: list[float]
+    waited_s: float = 0.0
+
+
+class SlidingWindowLimiter:
+    """Requests/min and tokens/min over a sliding 60 s window, for one model.
+
+    acquire() reserves the estimated tokens; settle() replaces the estimate with the real count.
+    Waiters are served in order (one lock), which keeps parallel agents fair.
+    """
+
+    def __init__(
+        self,
+        rpm: int,
+        tpm: int,
+        *,
+        window_s: float = 60.0,
+        clock: Clock = time.monotonic,
+        sleep: Sleep = asyncio.sleep,
+    ) -> None:
+        self.rpm = rpm
+        self.tpm = tpm
+        self._window = window_s
+        self._clock = clock
+        self._sleep = sleep
+        self._events: deque[list[float]] = deque()  # [timestamp, tokens]
+        self._blocked_until = 0.0
+        self._lock = asyncio.Lock()
+
+    def _prune(self, now: float) -> None:
+        while self._events and self._events[0][0] + self._window <= now:
+            self._events.popleft()
+
+    def wait_needed(self, tokens: int) -> float:
+        now = self._clock()
+        self._prune(now)
+        wait = max(0.0, self._blocked_until - now)
+        events = list(self._events)
+        if len(events) >= self.rpm:
+            oldest_needed = events[len(events) - self.rpm]
+            wait = max(wait, oldest_needed[0] + self._window - now)
+        used = sum(e[1] for e in events)
+        if used + tokens > self.tpm:
+            excess, freed = used + tokens - self.tpm, 0.0
+            for ts, tok in events:
+                freed += tok
+                if freed >= excess:
+                    wait = max(wait, ts + self._window - now)
+                    break
+        return wait
+
+    async def acquire(
+        self, tokens: int, on_wait: Callable[[float], None] | None = None
+    ) -> Reservation:
+        if tokens > self.tpm:
+            raise RequestTooLarge(f"request needs about {tokens} tokens, limit is {self.tpm}/min")
+        waited = 0.0
+        async with self._lock:
+            while (wait := self.wait_needed(tokens)) > 0:
+                wait += 0.05
+                if on_wait:
+                    on_wait(wait)
+                await self._sleep(wait)
+                waited += wait
+            entry = [self._clock(), float(tokens)]
+            self._events.append(entry)
+            return Reservation(entry, waited)
+
+    @staticmethod
+    def settle(reservation: Reservation, actual_tokens: int) -> None:
+        reservation.entry[1] = float(actual_tokens)
+
+    def block_for(self, seconds: float) -> None:
+        self._blocked_until = max(self._blocked_until, self._clock() + seconds)
+
+
+# ---------------------------------------------------------------- service
+
+
+@dataclass
+class StructuredResult[T: BaseModel]:
+    value: T
+    model: str
+    tokens: int = 0
+    calls: int = 0
+    cached: bool = False
+    latency_ms: int = 0
+    warnings: list[str] = field(default_factory=list)
+
+
+class LLMService:
+    def __init__(
+        self,
+        settings: Settings,
+        client: LLMClient,
+        usage: UsageTracker,
+        cache: LLMResponseCache,
+        *,
+        clock: Clock = time.monotonic,
+        sleep: Sleep = asyncio.sleep,
+    ) -> None:
+        self.settings = settings
+        self.client = client
+        self.usage = usage
+        self.cache = cache
+        self._clock = clock
+        self._sleep = sleep
+        self._limiters: dict[str, SlidingWindowLimiter] = {}
+        self._modes: dict[str, Mode] = {}
+
+    # -- public
+
+    async def structured[T: BaseModel](
+        self, *, agent: str, schema: type[T], system: str, user: str
+    ) -> StructuredResult[T]:
+        tier = self.settings.tier_for_agent(agent)
+        max_out = AGENT_MAX_OUTPUT_TOKENS.get(agent, DEFAULT_MAX_OUTPUT_TOKENS)
+        temperature = AGENT_TEMPERATURE.get(agent, DEFAULT_TEMPERATURE)
+
+        prompt_tokens = estimate_tokens(system + user)
+        if prompt_tokens > self.settings.max_prompt_tokens:
+            raise LLMCallFailed(
+                f"{agent}: prompt is about {prompt_tokens} tokens, over MAX_PROMPT_TOKENS "
+                f"({self.settings.max_prompt_tokens}). Trim the inputs."
+            )
+
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        primary = self.settings.model_for_tier(tier)
+        key = self.cache.key(primary, messages, schema.__name__)
+        hit = await self.cache.get(key)
+        if hit is not None:
+            try:
+                return StructuredResult(schema.model_validate(hit), primary, cached=True)
+            except ValidationError:
+                pass  # entry from an older schema: call the model again
+
+        started = self._clock()
+        convo = list(messages)
+        tokens = calls = 0
+        warnings: list[str] = []
+        error = ""
+        for attempt in (1, 2):
+            raw = ""
+            try:
+                response, model = await self._complete(
+                    tier, convo, schema, max_out, temperature, warnings
+                )
+                calls += 1
+                tokens += response.total_tokens
+                raw = response.content
+                value = schema.model_validate_json(extract_json(raw))
+            except OutputRejected as exc:
+                calls += 1
+                raw, error = exc.failed_generation, str(exc)
+            except ValidationError as exc:
+                error = str(exc)
+            else:
+                await self.cache.set(key, model, value.model_dump(mode="json"))
+                return StructuredResult(
+                    value=value,
+                    model=model,
+                    tokens=tokens,
+                    calls=calls,
+                    latency_ms=int((self._clock() - started) * 1000),
+                    warnings=warnings,
+                )
+            if attempt == 1:
+                convo = [
+                    *messages,
+                    {"role": "assistant", "content": _short(raw, 2000)},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"That JSON does not match the {schema.__name__} schema. "
+                            f"Fix these problems and return the corrected JSON only:\n"
+                            f"{_short(error, 1500)}"
+                        ),
+                    },
+                ]
+        raise LLMCallFailed(
+            f"{agent}: output still did not match {schema.__name__} after one retry: "
+            f"{_short(error, 500)}"
+        )
+
+    def limiter(self, model: str, tier: Tier) -> SlidingWindowLimiter:
+        if model not in self._limiters:
+            limits = self.settings.limits_for_tier(tier)
+            self._limiters[model] = SlidingWindowLimiter(
+                limits.rpm, limits.tpm, clock=self._clock, sleep=self._sleep
+            )
+        return self._limiters[model]
+
+    def mode_for(self, model: str) -> Mode:
+        return self._modes.get(model, "json_schema")
+
+    # -- internals
+
+    async def _complete(
+        self,
+        tier: Tier,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel],
+        max_out: int,
+        temperature: float,
+        warnings: list[str],
+    ) -> tuple[LLMResponse, str]:
+        errors: list[str] = []
+        for i, route in enumerate((tier, FALLBACK_TIER[tier])):
+            model = self.settings.model_for_tier(route)
+            limits = self.settings.limits_for_tier(route)
+            today = await self.usage.today(model)
+            if today.requests >= limits.rpd:
+                errors.append(f"{model} used all {limits.rpd} requests for today")
+                continue
+            try:
+                response = await self._call_model(
+                    model, route, messages, schema, max_out, temperature
+                )
+            except RouteFailed as exc:
+                errors.append(str(exc))
+                continue
+            if i > 0:
+                note = f"Used fallback model {model}: {'; '.join(errors)}"
+                warnings.append(note)
+                emit("warning", message=note)
+            return response, model
+        raise LLMCallFailed("No model could serve the request: " + "; ".join(errors))
+
+    def _request(
+        self,
+        model: str,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel],
+        max_out: int,
+        temperature: float,
+    ) -> LLMRequest:
+        mode = self.mode_for(model)
+        if mode == "json_schema":
+            response_format: dict[str, Any] = {
+                "type": "json_schema",
+                "json_schema": {"name": schema.__name__, "schema": inline_schema(schema)},
+            }
+            msgs = messages
+        else:
+            response_format = {"type": "json_object"}
+            schema_text = json.dumps(inline_schema(schema), separators=(",", ":"))
+            msgs = [
+                *messages[:-1],
+                {
+                    "role": messages[-1]["role"],
+                    "content": f"{messages[-1]['content']}\n\nReturn one JSON object that "
+                    f"matches this JSON schema:\n{schema_text}",
+                },
+            ]
+        reasoning = self.settings.reasoning_effort if model.startswith("openai/gpt-oss") else None
+        return LLMRequest(model, msgs, response_format, max_out, temperature, reasoning)
+
+    async def _call_model(
+        self,
+        model: str,
+        tier: Tier,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel],
+        max_out: int,
+        temperature: float,
+    ) -> LLMResponse:
+        limiter = self.limiter(model, tier)
+        attempt = 0
+        while True:
+            request = self._request(model, messages, schema, max_out, temperature)
+            prompt_est = estimate_tokens(json.dumps(request.messages))
+            room = limiter.tpm - prompt_est - TPM_SAFETY_MARGIN
+            if room < MIN_OUTPUT_TOKENS:
+                raise LLMCallFailed(
+                    f"{model}: prompt (about {prompt_est} tokens) leaves no room for an answer "
+                    f"inside {limiter.tpm} tokens/min. Trim the inputs."
+                )
+            request.max_tokens = min(request.max_tokens, room)
+
+            def _announce(wait: float, m: str = model) -> None:
+                emit("rate_limited", model=m, wait_s=round(wait, 1))
+
+            reservation = await limiter.acquire(prompt_est + request.max_tokens, _announce)
+            try:
+                response = await self.client.complete(request)
+            except SchemaUnsupported as exc:
+                limiter.settle(reservation, prompt_est)
+                if self.mode_for(model) == "json_schema":
+                    self._modes[model] = "json_object"
+                    emit("warning", message=f"{model} rejected json_schema, using json_object")
+                    continue
+                raise LLMCallFailed(f"{model}: {exc}") from exc
+            except RateLimited as exc:
+                limiter.settle(reservation, 0)
+                wait = exc.retry_after if exc.retry_after is not None else 2.0 * 2**attempt
+                if wait > MAX_RETRY_AFTER_S or attempt >= RATE_LIMIT_RETRIES:
+                    raise RouteFailed(f"{model} rate limited ({exc})") from exc
+                limiter.block_for(wait)
+                attempt += 1
+                continue
+            except TransientError as exc:
+                limiter.settle(reservation, 0)
+                if attempt >= RATE_LIMIT_RETRIES:
+                    raise RouteFailed(f"{model} unavailable ({exc})") from exc
+                await self._sleep(2.0 * 2**attempt)
+                attempt += 1
+                continue
+            except RequestTooLarge as exc:
+                limiter.settle(reservation, 0)
+                raise LLMCallFailed(f"{model}: request too large ({exc})") from exc
+            except OutputRejected:
+                limiter.settle(reservation, prompt_est + request.max_tokens)
+                await self.usage.record(model, tokens=prompt_est)
+                raise
+            limiter.settle(reservation, response.total_tokens)
+            await self.usage.record(model, tokens=response.total_tokens)
+            return response

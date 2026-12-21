@@ -21,6 +21,7 @@ dependencies = [
     # Database
     "sqlmodel",
     "aiosqlite",
+    "sqlalchemy[asyncio]",
     # Web search
     "tavily-python",
     "ddgs",

@@ -32,6 +32,34 @@ AGENT_TIER: dict[str, Tier] = {
 
 FALLBACK_TIER: dict[Tier, Tier] = {"large": "medium", "medium": "small", "small": "medium"}
 
+Depth = Literal["quick", "standard", "deep"]
+
+# Sub-questions per depth (docs/04-agents.md: quick = 3, standard = 4 to 5, deep = 6).
+SUB_QUESTIONS_BY_DEPTH: dict[str, int] = {"quick": 3, "standard": 5, "deep": 6}
+
+# Temperature: 0.2 for every agent except the Writer (docs/05-free-tier-groq.md).
+DEFAULT_TEMPERATURE = 0.2
+AGENT_TEMPERATURE: dict[str, float] = {"writer": 0.4}
+
+# Output token caps. Groq counts prompt + max output against tokens/min, so a request must fit
+# inside TPM. Reasoning tokens (gpt-oss) count as output.
+DEFAULT_MAX_OUTPUT_TOKENS = 1500
+AGENT_MAX_OUTPUT_TOKENS: dict[str, int] = {
+    "planner": 1800,
+    "web_researcher": 1400,
+    "paper_researcher": 1600,
+    "writer": 3000,
+    "citation": 2000,
+}
+
+# Search and context limits.
+SNIPPET_CHARS = 600
+SEARCH_MAX_RESULTS = 5
+RESULTS_PER_SUB_QUESTION = 6
+
+# 429 handling (docs/05-free-tier-groq.md): retry 3 times, then the fallback tier once.
+RATE_LIMIT_RETRIES = 3
+
 
 class ModelLimits(BaseModel):
     """Free-tier limits for one Groq model, copied from the Groq console."""
@@ -69,6 +97,8 @@ class Settings(BaseSettings):
     tpm_small: PositiveInt = 8000
     tpd_small: PositiveInt = 200_000
     max_prompt_tokens: PositiveInt = 5000
+    # gpt-oss models only: low keeps reasoning tokens inside the tokens/min budget.
+    reasoning_effort: Literal["low", "medium", "high"] = "low"
 
     # ---- Search ----
     tavily_api_key: SecretStr = SecretStr("")
@@ -131,6 +161,18 @@ class Settings(BaseSettings):
 
     def model_for_agent(self, agent: str) -> str:
         return self.model_for_tier(self.tier_for_agent(agent))
+
+    def resolve_path(self, value: str) -> Path:
+        """Relative paths in .env are relative to backend/, whatever the working directory."""
+        path = Path(value)
+        return path if path.is_absolute() else (BACKEND_DIR / path).resolve()
+
+    @property
+    def database_path(self) -> Path:
+        prefix = "sqlite+aiosqlite:///"
+        if not self.database_url.startswith(prefix):
+            raise ValueError("DATABASE_URL must start with sqlite+aiosqlite:/// for the MVP")
+        return self.resolve_path(self.database_url.removeprefix(prefix))
 
 
 @lru_cache
