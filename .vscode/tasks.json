@@ -28,7 +28,13 @@
       "label": "Lint: backend",
       "type": "shell",
       "command": "uv run ruff check . && uv run ruff format --check .",
-      "options": { "cwd": "${workspaceFolder}/backend" }
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "windows": {
+        "options": {
+          "cwd": "${workspaceFolder}/backend",
+          "shell": { "executable": "cmd.exe", "args": ["/d", "/c"] }
+        }
+      }
     },
     {
       "label": "Lint: frontend",
