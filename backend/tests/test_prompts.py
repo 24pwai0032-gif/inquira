@@ -26,7 +26,8 @@ def test_clean_text_removes_em_dashes_and_odd_spaces() -> None:
     from app.agents.base import clean_text
 
     text = "AI\u2011driven tutors \u2014 like Maya\u2014help 86\u202f% of users"
-    assert clean_text(text) == "AI-driven tutors, like Maya, help 86% of users"
+    assert clean_text(text) == "AI-driven tutors (like Maya) help 86% of users"
+    assert clean_text("Gains are real \u2014 but small.") == "Gains are real, but small."
     assert clean_text("2019\u20132023") == "2019\u20132023"  # en dash in ranges stays
 
 
@@ -35,6 +36,18 @@ def test_clean_text_keeps_line_breaks_and_percent_signs() -> None:
 
     assert clean_text("first \u2014\n\nsecond") == "first,\n\nsecond"
     assert clean_text("below 5\u202f%") == "below 5%"
+
+
+def test_a_pair_of_dashes_never_spans_two_sentences() -> None:
+    from app.agents.base import clean_text
+
+    assert clean_text("Pay rose\u2014a lot. Hours fell\u2014a little.") == (
+        "Pay rose, a lot. Hours fell, a little."
+    )
+    assert clean_text("Key gaps\u2014rural, long-term\u2014remain.") == (
+        "Key gaps (rural, long-term) remain."
+    )
+    assert clean_text("It ends here\u2014quietly\u2014.") == "It ends here (quietly)."
 
 
 def test_clean_model_cleans_every_string() -> None:

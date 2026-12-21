@@ -8,7 +8,7 @@ Mermaid sources (`.mmd`) with rendered PNGs. The sources are the truth: edit the
 | 2 | [Containers](02-containers.png) | Frontend, API, graph runner, services, the two SQLite files |
 | 3 | [Agent graph](03-agent-graph.png) | The LangGraph workflow, both human pauses and both capped loops |
 | 4 | [Run status](04-run-status.png) | The `status` values a run moves through (`docs/08-api-and-data.md`) |
-| 5 | [Run sequence](05-run-sequence.png) | One run end to end: REST calls, SSE events, pauses and resumes |
+| 5 | [Run sequence](05-run-sequence.png) | One run through the API as built (Phase 3): quota check, SSE with stored events first, pauses, resumes, reconnect, replay |
 | 6 | [Data model](06-data-model.png) | SQLite tables (SQLModel) |
 | 7 | [LLM call](07-llm-call.png) | One agent LLM call: cache, routing, spill-over, limits, 429 handling, validation retry |
 

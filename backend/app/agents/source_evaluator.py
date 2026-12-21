@@ -181,6 +181,8 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
                 span.event(
                     "source_ranked",
                     id=s.id,
+                    url=s.url,  # links this S# to the source_found card (whose id is tmp-...)
+                    title=s.title,
                     credibility=s.credibility,
                     relevance=s.relevance,
                     keep=s.keep,

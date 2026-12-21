@@ -3,30 +3,41 @@ sequenceDiagram
     actor U as User
     participant FE as Next.js
     participant API as FastAPI
-    participant G as Graph runner
+    participant G as RunManager (graph task)
     participant DB as SQLite
     U->>FE: question, depth, audience, citation style
     FE->>API: POST /api/runs
-    API->>API: quota check, 429 if the run will not fit today
+    API->>DB: usage today per model
+    alt not enough requests left today
+        API-->>FE: 429 quota, runs_left per depth
+    end
+    API->>DB: insert run (status running)
     API->>G: start the graph as a background task
     API-->>FE: 201 run_id, estimated_llm_calls
     FE->>API: GET /api/runs/run_id/stream (SSE)
-    G->>DB: store each event
-    G-->>FE: run_started, agent_started (Clarifier)
-    G-->>FE: clarify_needed with questions
-    Note over G,DB: paused by interrupt(), state kept in checkpoints.db
+    Note over API,DB: stored events first, then live ones, deduped by seq
+    G->>DB: store each event with seq 1, 2, 3...
+    G-->>FE: run_started, agent_started (clarifier), clarify_needed
+    G->>DB: status awaiting_answers, graph state in checkpoints.db
+    Note over FE,API: the stream stays open while the run waits
     U->>FE: taps answers
     FE->>API: POST /api/runs/run_id/answers
     API->>G: resume with Command(resume=answers)
-    G-->>FE: plan_ready with plan
+    G-->>FE: plan_ready
+    G->>DB: status awaiting_plan
     U->>FE: approves or edits the plan
     FE->>API: POST /api/runs/run_id/plan
     API->>G: resume with Command(resume=plan)
-    loop research, analysis, writing, review
-        G-->>FE: agent_started, agent_log, source_found, source_ranked, loop
+    loop research, analysis, writing, review (both loops capped at 2)
+        G-->>FE: agent_started, source_found, source_ranked, loop, rate_limited, warning
     end
-    G->>DB: save report, sources, claims
-    G-->>FE: run_done with report_id
+    opt connection drops
+        FE->>API: GET /stream with Last-Event-ID: n
+        API-->>FE: events after n, then live ones
+    end
+    G->>DB: save report, sources, claims, status done
+    G-->>FE: run_done with report_id (stream ends)
     U->>FE: open the report
     FE->>API: GET /api/reports/report_id
     FE->>API: GET /api/reports/report_id/export?format=pdf
+    Note over FE,DB: pitch replay, POST /runs with replay true, then GET /api/replay/run_id/stream (no API calls)

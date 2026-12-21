@@ -49,14 +49,14 @@ Open question: the actual pitch date, which decides how much stretch work fits.
 
 ## Phase 3: API and live stream (week 2)
 
-- [ ] `db/models.py` and `session.py`
-- [ ] `services/events.py`: `emit()` through LangGraph stream writer
-- [ ] `graph/runner.py`: background task per run, stream to DB + per-run queue
-- [ ] Endpoints from `08-api-and-data.md`: runs, answers, plan, cancel, stream, reports, export, usage
-- [ ] Quota check before starting a run (429 with runs left)
-- [ ] `services/export.py`: Markdown, PDF, DOCX
-- [ ] `services/replay.py` and `/replay/{run_id}/stream`
-- [ ] API tests with httpx `AsyncClient`
+- [x] `db/models.py` and `session.py`
+- [x] `services/events.py`: `emit()` through LangGraph stream writer
+- [x] `graph/runner.py`: background task per run, stream to DB + per-run queue
+- [x] Endpoints from `08-api-and-data.md`: runs, answers, plan, cancel, stream, reports, export, usage
+- [x] Quota check before starting a run (429 with runs left)
+- [x] `services/export.py`: Markdown, PDF, DOCX
+- [x] `services/replay.py` and `/replay/{run_id}/stream`
+- [x] API tests with httpx `AsyncClient`
 
 **Gate:** a full run driven only through the API (Thunder Client), with events visible in the SSE stream and all three export formats opening correctly.
 

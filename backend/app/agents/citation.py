@@ -69,8 +69,14 @@ def check_markers(texts: Iterable[str], known_ids: set[str]) -> MarkerCheck:
 # ------------------------------------------------------------------ markers in text
 
 
+def _sorted_marker(m: re.Match[str]) -> str:
+    ids = dict.fromkeys(p.strip() for p in m.group(1).split(","))
+    return "[" + ", ".join(sorted(ids, key=lambda i: int(i[1:]))) + "]"
+
+
 def normalise_markers(text: str) -> str:
-    return MARKER_AFTER_STOP.sub(r" \2\1", text)
+    """Markers go before the full stop, with ids in order and no repeats: "[S2, S10]"."""
+    return MARKER.sub(_sorted_marker, MARKER_AFTER_STOP.sub(r" \2\1", text))
 
 
 def strip_unknown(text: str, known: set[str]) -> tuple[str, list[str]]:
@@ -225,22 +231,26 @@ def _join(names: list[str], last_sep: str) -> str:
 def format_reference(s: RankedSource, style: str, today: dt.date) -> str:
     site = s.publisher or domain(s.url)
     title = s.title.rstrip(". ")
+    asks = title.endswith(("?", "!"))  # "Is it?" takes no extra full stop or comma
     if style == "ieee":
         names = [_ieee_name(a) for a in s.authors[:6]]
-        who = (_join(names, ", and ") + (" et al." if len(s.authors) > 6 else "")) or site
+        last = " and " if len(names) == 2 else ", and "
+        who = (_join(names, last) + (" et al." if len(s.authors) > 6 else "")) or site
+        quoted = f'"{title}"' if asks else f'"{title},"'
         if s.kind == "paper":
-            return f'{who}, "{title}," *{site}*, {s.year or "n.d."}. [Online]. Available: {s.url}'
+            return f"{who}, {quoted} *{site}*, {s.year or 'n.d.'}. [Online]. Available: {s.url}"
         accessed = f"{IEEE_MONTHS[today.month - 1]} {today.day}, {today.year}"
-        return f'{who}, "{title}," {site}. Accessed: {accessed}. [Online]. Available: {s.url}'
+        return f"{who}, {quoted} {site}. Accessed: {accessed}. [Online]. Available: {s.url}"
 
     names = [_apa_name(a) for a in s.authors[:20]]
     who = _join(names, ", & ") if names else site
     year = s.year or "n.d."
+    stop = "" if asks else "."
     if s.kind == "paper":
-        return f"{who} ({year}). {title}. *{site}*. {s.url}"
+        return f"{who} ({year}). {title}{stop} *{site}*. {s.url}"
     where = "" if who == site else f" {site}."
     when = f"{today:%B} {today.day}, {today.year}"
-    return f"{who}. ({year}). *{title}*.{where} Retrieved {when}, from {s.url}"
+    return f"{who}. ({year}). *{title}*{stop}{where} Retrieved {when}, from {s.url}"
 
 
 def build_references(

@@ -2,6 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
+## 2026-12-21 · Phase 3 (API and live stream) · gate passed
+
+- **Done:** run, source, claim, report and event tables; `RunManager` (one task per run, events stored then streamed, resume and cancel); all 12 endpoints from `08-api-and-data.md`; SSE with stored events first and `Last-Event-ID`; quota check (429 with runs left); Markdown, PDF and DOCX exports; replay stream; paused runs survive a restart. API reference in `docs/api/`, run sequence diagram updated.
+- **Tested:** 182 mocked tests pass, ruff clean. 17 API tests drive whole runs over HTTP (both pauses, edited plan, live stream through the pauses, reconnect, all exports opened with pypdf and python-docx, replay, quota 429, cancel, 404/409/422, a failing run, a restart while paused). Gate: 3 real Quick runs driven only through the API, 199, 180 and 202 SSE events with no gaps, every marker in the stored sources, all three files downloaded and opened (PDF checked by eye), replay of a stored run used 0 Groq requests.
+- **Next:** Phase 4, the frontend (live agent graph, activity feed, sources panel, plan review, report view).
+- **Problems:** the gate exposed that Qwen returns empty findings under `json_schema`, which explains most of the empty research since Phase 2; fixed with JSON mode for Qwen (D39), and the Paper Researcher went from 0 to 7 findings. The cache-key part of that fix is unit-tested only (the phase's 3 real runs were used); the first real run in Phase 4 will confirm it. Smart App Control blocks the `uvicorn.exe` launcher, so the server runs as `python -m uvicorn`. Semantic Scholar still answers 429 without a key.
+- **Real Groq calls:** 65 (gpt-oss-120b 15, qwen 14 plus 5 diagnostic, gpt-oss-20b 31). Tavily credits: 40.
+
 ## 2026-12-21 · Phase 2 (full agent team) · gate passed
 
 - **Done:** Clarifier and plan review pauses (separate nodes), SQLite checkpoints, Paper Researcher (arXiv, Semantic Scholar), Source Evaluator with domain rules and LLM scores, Analyst, Fact-Checker, Citation Agent (code checks markers and formats APA/IEEE references), Reviewer, Supervisor with loop caps and a call budget, CLI that answers the pauses (`--yes` to skip them).
@@ -31,3 +39,4 @@ Newest note on top. Each note: what's done, what was tested, what's next, proble
 | 0 | 3 | 0 |
 | 1 | 15 | 33 |
 | 2 | 60 | 42 |
+| 3 | 65 | 40 |

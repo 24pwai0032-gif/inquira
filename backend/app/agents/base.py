@@ -17,8 +17,9 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel
 
+from app.core.text import clean_model, clean_text  # noqa: F401 (re-exported)
 from app.services.container import Deps
-from app.services.events import emit
+from app.services.events import agent_context, emit
 from app.services.llm import LLMError
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
@@ -66,35 +67,6 @@ def get_deps(config: RunnableConfig) -> Deps:
         raise AgentError("runner", "deps missing from the run config") from exc
 
 
-_EM_DASH = re.compile(r"[ \t]*[\u2014\u2015][ \t]*")
-
-
-def clean_text(text: str) -> str:
-    """House style for agent-written text: no em dashes, plain hyphens and spaces.
-
-    gpt-oss writes em dashes, non-breaking hyphens (U+2011) and narrow spaces (U+202F); the
-    last two can also be missing from PDF fonts.
-    """
-    text = text.replace("\u2011", "-").replace("\u2010", "-")
-    text = text.replace("\u202f%", "%").replace("\u202f", " ").replace("\u00a0", " ")
-    return _EM_DASH.sub(", ", text).replace(", \n", ",\n")
-
-
-def clean_model[M: BaseModel](model: M) -> M:
-    """clean_text() on every string inside an agent's output (for fully LLM-written models)."""
-
-    def walk(value: Any) -> Any:
-        if isinstance(value, str):
-            return clean_text(value)
-        if isinstance(value, list):
-            return [walk(v) for v in value]
-        if isinstance(value, dict):
-            return {k: walk(v) for k, v in value.items()}
-        return value
-
-    return type(model).model_validate(walk(model.model_dump()))
-
-
 def truncate(text: str, limit: int) -> str:
     text = " ".join(text.split())
     return text if len(text) <= limit else text[: limit - 12].rstrip() + " [truncated]"
@@ -122,10 +94,13 @@ class AgentSpan:
 
     async def __aenter__(self) -> "AgentSpan":
         self._started = time.perf_counter()
+        self._context = agent_context(self._ids())
+        self._context.__enter__()  # events from services (LLM, search) name this agent too
         emit("agent_started", **self._ids())
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
+        self._context.__exit__(exc_type, exc, tb)
         if exc is not None:
             return
         emit(

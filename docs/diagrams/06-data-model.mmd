@@ -14,8 +14,10 @@ erDiagram
         datetime finished_at
         int total_tokens
         int llm_calls
-        float duration_s
+        float duration_s "working time, without pauses"
         string error
+        string report_id
+        string replay_of
     }
     SOURCE {
         string run_id PK, FK
@@ -30,6 +32,7 @@ erDiagram
         float credibility
         float relevance
         bool keep
+        string reason
     }
     CLAIM {
         int id PK
@@ -45,14 +48,17 @@ erDiagram
         string title
         string summary
         string markdown
+        json sections
         json references
         json review
+        json removed_claims
+        json warnings
         datetime created_at
     }
     AGENT_EVENT {
         int id PK
         string run_id FK
-        int seq "SSE event id"
+        int seq "SSE event id, unique with run_id"
         string type
         string agent
         json data
@@ -65,7 +71,7 @@ erDiagram
         int tokens
     }
     LLM_CACHE {
-        string key PK "sha256 of model, prompt, schema"
+        string key PK "sha256 of model, prompt, schema, output mode"
         string model
         json response
         datetime created_at

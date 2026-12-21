@@ -35,6 +35,7 @@ from app.core.config import (
     Settings,
     Tier,
 )
+from app.core.text import clean_model
 from app.services.cache import LLMResponseCache
 from app.services.events import emit
 from app.services.usage import UsageTracker
@@ -400,11 +401,16 @@ class LLMService:
 
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         primary = self.settings.model_for_tier(tier)
-        key = self.cache.key(primary, messages, schema.__name__)
+        # the output mode changes the answer (D39), so json_object answers get their own entries
+        mode = self.mode_for(primary)
+        name = schema.__name__ if mode == "json_schema" else f"{schema.__name__}:{mode}"
+        key = self.cache.key(primary, messages, name)
         hit = await self.cache.get(key)
         if hit is not None:
             try:
-                return StructuredResult(schema.model_validate(hit), primary, cached=True)
+                return StructuredResult(
+                    clean_model(schema.model_validate(hit)), primary, cached=True
+                )
             except ValidationError:
                 pass  # entry from an older schema: call the model again
 
@@ -431,7 +437,7 @@ class LLMService:
             else:
                 await self.cache.set(key, model, value.model_dump(mode="json"))
                 return StructuredResult(
-                    value=value,
+                    value=clean_model(value),
                     model=model,
                     tokens=tokens,
                     calls=calls,
@@ -465,7 +471,10 @@ class LLMService:
         return self._limiters[model]
 
     def mode_for(self, model: str) -> Mode:
-        return self._modes.get(model, "json_schema")
+        default: Mode = (
+            "json_object" if model in self.settings.json_object_model_list else "json_schema"
+        )
+        return self._modes.get(model, default)
 
     # -- internals
 

@@ -185,3 +185,59 @@ plus the Pydantic classes in `app/schemas/agents.py` (`make_serializer()` in `gr
 instead of the permissive default. A test resumes a paused run from a new connection and checks the
 state comes back as Pydantic models.
 
+
+## Phase 3 (API and live stream)
+
+**D39. Qwen gets JSON mode, not json_schema (corrects D35 and D37).** In the Phase 3 gate, every
+researcher call answered by `qwen/qwen3.8-27b` returned `{"findings": []}` (6 of 7 calls) while
+every call that spilled over to `gpt-oss-20b` returned 3 to 6 findings. Five diagnostic calls with
+the Paper Researcher's real prompt and 3 relevant abstracts showed why: under `json_schema` Qwen
+answers with the shortest valid object (8 output tokens), with or without reasoning and wherever
+the task sits in the prompt; under `json_object` with the schema in the prompt it returned grounded
+findings with quotes. So the empty research in Phase 2 was mostly this, not narrow sub-questions
+or Semantic Scholar. Models listed in `JSON_OBJECT_MODELS` (default: the Qwen model) use
+`json_object` from the first call. The response cache key includes the output mode for those
+calls, so the stale empty answers are never served again. Gate run 3 confirmed it: the Paper
+Researcher went from 0 to 7 findings on the same abstracts.
+
+**D40. One background task per run, events stored before they are sent.** `RunManager`
+(`graph/runner.py`) drives each run in an asyncio task. Every event gets the next `seq` under a
+per-run lock, is written to `agent_event`, then fanned out to the open streams. A stream registers
+its queue first, then reads the stored events, then the live ones, skipping any `seq` it has seen:
+no gaps, no duplicates, and `Last-Event-ID` works. The stream stays open through the pauses and
+ends after `run_done` or `run_error`. A resume takes a per-run lock and waits for a task that has
+just saved its pause, so a fast client never gets a false 409 and a double click resumes once.
+Cancel ends the stream with `run_error` and `"cancelled": true`. On startup, runs left half-way by
+a stopped server are marked `failed`; paused runs carry on, since their state is in
+`checkpoints.db`. `duration_s` counts working time only, not the time a person spent reading.
+
+**D41. Quota check before a run.** `ESTIMATED_CALLS_BY_DEPTH` holds the requests a run may need per
+tier (Quick: 7 large, 11 medium, 7 small = 25, the worst Phase 2 and 3 runs used 13 to 25). The
+tiers back each other up through fallback and spill-over, so runs left = all requests left today
+across the three models divided by the run's total, rounded down. `POST /runs` answers 429 with
+`runs_left` when that is 0, and `GET /usage` shows the same numbers.
+
+**D42. Replay.** `POST /runs` with `"replay": true`, or any run while `REPLAY_MODE=true`, returns the
+latest finished run of that depth instead of starting one. `/replay/{run_id}/stream` sends its
+stored events with the original gaps divided by `speed`, with gaps over `max_gap` (default 3 s)
+shortened, so a person reading the plan or a 50 s rate-limit wait does not stall the pitch. Each
+replayed event has `"replay": true`. No Groq or Tavily call is made.
+
+**D43. Exports with no system libraries.** PDF uses xhtml2pdf with the built-in Times and Helvetica
+fonts; WeasyPrint would need GTK and Pango on Windows. Characters those fonts lack (subscripts,
+superscript 0 and 4 to 9, the math signs models like, arrows, narrow spaces, odd hyphens) are
+translated to plain text before rendering. Citation markers are small and in the accent colour.
+DOCX uses python-docx's built-in styles (Title, Heading 1, List Bullet), so it opens cleanly in
+Word and LibreOffice. Markdown is the stored report text plus the references.
+
+**D44. Every event names its agent; every model answer is cleaned once.** `AgentSpan` sets a
+context variable, so events raised by shared services during an agent's work (`rate_limited`, the
+fallback `warning`) carry its `agent` and `instance`. Each node and each parallel `Send` runs in its
+own task with a copy of the context, so parallel researchers never mix names (tested). The LLM
+service runs `clean_model()` on every structured answer, fresh or cached, so no agent can forget
+it: the Supervisor's reasons and the Source Evaluator's notes had em dashes. A pair of dashes
+around a short aside becomes parentheses ("Key gaps (rural, long-term) remain") instead of a comma
+splice. Web page titles stay as published. Also from the gate runs: `source_ranked` carries the
+`url` so the UI can link an S# to the `source_found` card (whose id is temporary), marker ids are
+sorted, a title ending in "?" gets no extra full stop in APA or comma in IEEE, and two IEEE authors
+are joined without a comma.

@@ -8,7 +8,7 @@ stateDiagram-v2
     writing --> reviewing: Citation Agent done
     reviewing --> writing: revise, revision below 2
     reviewing --> done: passed, or cap reached
-    running --> failed: agent error
+    running --> failed: agent error, or the server stopped mid-run
     writing --> failed: agent error
     reviewing --> failed: agent error
     running --> cancelled: POST /runs/id/cancel

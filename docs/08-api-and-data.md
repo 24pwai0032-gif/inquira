@@ -30,11 +30,15 @@ Base URL: `http://localhost:8000/api`. All bodies are JSON. CORS allows `http://
 }
 ```
 
+Optional fields: `"auto_approve": true` skips both pauses (evals, scripts), and `"replay": true` serves the latest finished run of that depth instead of starting one (no API calls).
+
 Response `201`:
 
 ```json
-{ "run_id": "r_01J...", "status": "running", "estimated_llm_calls": 15 }
+{ "run_id": "r_01J...", "status": "running", "estimated_llm_calls": 15, "replay": false }
 ```
+
+With `replay` (or `REPLAY_MODE=true` on the server) the response names a stored run: `{"run_id": "r_...", "status": "replay", "estimated_llm_calls": 0, "replay": true}`. Open `/replay/{run_id}/stream` for it. `404` if no run has finished yet. `503` if the server has no Groq key. `422` for a question under 8 or over 500 characters.
 
 Response `429` when the run won't fit today's quota:
 
@@ -48,13 +52,31 @@ Response `429` when the run won't fit today's quota:
 { "answers": { "0": "University and school students", "1": "Last 5 years" } }
 ```
 
+A list in question order (`{"answers": ["...", "..."]}`) works too. Missing answers count as "no preference". `409` if the run is not waiting for answers.
+
+Both resume endpoints return the run state, like `GET /runs/{id}`.
+
 ### POST /runs/{id}/plan
 
 ```json
 { "approved": true, "plan": { "brief": "...", "sub_questions": [ ... ], "outline": [ ... ] } }
 ```
 
-`plan` is optional. If present it replaces the Planner's plan.
+`plan` is optional. If present it replaces the Planner's plan (3 to 6 sub-questions; a plan that fails validation is a `422`). `{"approved": false}` without a plan is a `422`: send an edited plan, or cancel the run. `409` if the run is not waiting for a plan.
+
+### GET /runs/{id}
+
+The run row plus `pending` (the pause it waits on: `{"type": "clarify", "questions": [...]}` or `{"type": "plan_review", "plan": {...}}`, else `null`), `plan`, `research_round`, `revision` and `warnings`.
+
+### POST /runs/{id}/cancel
+
+Stops a running or paused run. The stream ends with `run_error` carrying `"cancelled": true`. `409` if the run already finished.
+
+### Streams
+
+- `/runs/{id}/stream` sends the stored events first, then live ones, and ends after `run_done` or `run_error`. It stays open through the pauses. Reconnect with the `Last-Event-ID` header to skip what the client already has. A comment ping goes out every 15 s.
+- `/replay/{run_id}/stream?speed=1&max_gap=3` sends a stored run's events with their original timing, divided by `speed` (0.1 to 20), with gaps longer than `max_gap` seconds shortened. Every event has `"replay": true`.
+- Paused runs survive a server restart (their state is in `checkpoints.db`). A run that was working when the server stopped is marked `failed` on the next start.
 
 ## Run status values
 
@@ -62,16 +84,16 @@ Response `429` when the run won't fit today's quota:
 
 ## SSE events
 
-Every event: `id` (incrementing per run), `event` (type), `data` (JSON). Common fields in `data`: `run_id`, `agent`, `ts`.
+Every event: `id` (incrementing per run, from 1, no gaps), `event` (type), `data` (JSON). Common fields in `data`: `run_id`, `ts`, and `agent` (plus `instance` for parallel researchers) on every event raised while an agent runs, including `warning` and `rate_limited` from the shared LLM service.
 
 | Event | Extra data | UI effect |
 | --- | --- | --- |
 | `run_started` | depth, estimated_llm_calls | Progress bar appears |
 | `agent_started` | agent, instance (e.g. "Q2" for parallel researchers) | Node glows |
 | `agent_log` | message | Line in activity feed |
-| `agent_finished` | tokens, latency_ms, model | Node turns done, cost meter updates |
+| `agent_finished` | tokens, llm_calls, latency_ms, model, cached | Node turns done, cost meter updates |
 | `source_found` | source (id, title, url, kind, domain) | Card slides into sources panel |
-| `source_ranked` | id, credibility, keep | Credibility bar fills, dropped sources fade |
+| `source_ranked` | id (S#), url, title, credibility, relevance, keep, reason | Credibility bar fills, dropped sources fade. Match the card by `url`: `source_found` ids are temporary |
 | `clarify_needed` | questions | Quick-reply chips shown |
 | `plan_ready` | plan | Plan review cards shown |
 | `loop` | kind ("research_more" or "revise"), round, reason | Edge animates back, feed explains why |
@@ -80,7 +102,7 @@ Every event: `id` (incrementing per run), `event` (type), `data` (JSON). Common 
 | `warning` | message | Yellow line in feed |
 | `rate_limited` | model, wait_s | "Waiting 12s for Groq rate limit" in feed |
 | `run_done` | report_id, total_tokens, llm_calls, duration_s | Redirect button to report |
-| `run_error` | message, agent | Error state with retry |
+| `run_error` | message, agent, cancelled (only on cancel) | Error state with retry |
 
 Example:
 
@@ -94,12 +116,13 @@ data: {"run_id":"r_01J...","agent":"web_researcher","instance":"Q2","ts":"2026-1
 
 | Table | Fields |
 | --- | --- |
-| `run` | id, question, depth, audience, citation_style, status, created_at, finished_at, total_tokens, llm_calls, duration_s, error |
-| `source` | id (S#), run_id, url, title, kind, authors (json), year, publisher, snippet, credibility, relevance, keep |
+| `run` | id, question, depth, audience, citation_style, status, created_at, finished_at, total_tokens, llm_calls, duration_s (working time, without the pauses), error, report_id, replay_of |
+| `source` | id (S#), run_id, url, title, kind, authors (json), year, publisher, snippet, credibility, relevance, keep, reason. Key: (run_id, id) |
 | `claim` | id, run_id, text, source_ids (json), status, note |
-| `report` | id, run_id, title, summary, markdown, references (json), review (json), created_at |
+| `report` | id (`rep_` + run id without `r_`), run_id, title, summary, markdown, sections (json), references (json), review (json), removed_claims (json), warnings (json), created_at |
 | `agent_event` | id, run_id, seq, type, agent, data (json), created_at |
 | `model_usage` | model, date, requests, tokens |
 | `llm_cache` | key, model, response (json), created_at |
+| `search_cache` | key, provider, response (json), created_at |
 
 LangGraph's checkpoints live in a separate SQLite file (`checkpoints.db`) managed by `langgraph-checkpoint-sqlite`.

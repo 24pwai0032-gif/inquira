@@ -51,6 +51,8 @@ class PaperService:
         try:
             papers = await fn(query, limit)
         except Exception as exc:  # network, 429 after retry, parse error: skip this provider
+            if self.down_until.get(name, 0) > self.clock():
+                return []  # a parallel search already failed and warned
             self.down_until[name] = self.clock() + COOLDOWN_S
             emit(
                 "warning",

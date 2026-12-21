@@ -156,6 +156,33 @@ async def test_schema_unsupported_switches_model_to_json_object(setup) -> None:
     assert llm.mode_for("openai/gpt-oss-120b") == "json_object"
 
 
+async def test_json_object_models_never_get_json_schema(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), reply(GOOD), cache=False)
+    await ask(llm, agent="web_researcher")  # small tier: qwen, json_object by default (D39)
+    await ask(llm, agent="planner")  # large tier: gpt-oss, json_schema
+    qwen, oss = client.requests
+    assert qwen.model == "qwen/qwen3.8-27b"
+    assert qwen.response_format == {"type": "json_object"}
+    assert '"score"' in qwen.messages[-1]["content"]
+    assert oss.response_format["type"] == "json_schema"
+
+
+async def test_a_json_schema_answer_is_not_served_to_a_json_object_call(setup) -> None:
+    empty = {"text": "", "score": 0.0}
+    llm, client, *_ = await setup(reply(empty), reply(GOOD), json_object_models="")
+    assert (await ask(llm, agent="web_researcher")).value.text == ""
+    llm.settings.json_object_models = "qwen/qwen3.8-27b"
+    fresh = await ask(llm, agent="web_researcher")
+    assert fresh.value == Answer(**GOOD) and not fresh.cached
+    assert len(client.requests) == 2
+
+
+async def test_json_object_models_come_from_settings(setup) -> None:
+    llm, client, *_ = await setup(reply(GOOD), json_object_models="")
+    await ask(llm, agent="web_researcher")
+    assert client.requests[0].response_format["type"] == "json_schema"
+
+
 async def test_prompt_over_budget_is_refused_before_calling(setup) -> None:
     llm, client, *_ = await setup(max_prompt_tokens=50)
     with pytest.raises(LLMCallFailed, match="MAX_PROMPT_TOKENS"):
@@ -267,3 +294,12 @@ async def test_spills_when_the_fallback_wait_is_much_shorter(setup) -> None:
     result = await ask(llm, agent="planner", user="c")  # large waits 59 s, medium only 20 s
     assert result.model == "openai/gpt-oss-20b"
     assert sum(clock.sleeps) == pytest.approx(20.0, abs=0.2)
+
+
+async def test_every_output_is_cleaned_of_em_dashes_fresh_or_cached(setup) -> None:
+    odd = {"text": "Key gaps\u2014rural, long\u2011term\u2014remain", "score": 0.5}
+    llm, *_ = await setup(reply(odd))
+    fresh = await ask(llm)
+    cached = await ask(llm)
+    assert fresh.value.text == cached.value.text == "Key gaps (rural, long-term) remain"
+    assert cached.cached

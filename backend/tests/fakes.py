@@ -42,8 +42,9 @@ def schema_name(request: LLMRequest) -> str:
     fmt = request.response_format
     if fmt.get("type") == "json_schema":
         return fmt["json_schema"]["name"]
-    title = re.search(r'"title":"(\w+)"', request.messages[-1]["content"])
-    return title.group(1) if title else "unknown"
+    # json_object mode: the schema is in the prompt; its own title comes after the nested ones
+    titles = re.findall(r'"title":"(\w+)"', request.messages[-1]["content"])
+    return titles[-1] if titles else "unknown"
 
 
 def prompt_text(request: LLMRequest) -> str:

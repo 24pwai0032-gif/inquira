@@ -77,9 +77,20 @@ A Quick run costs 13 calls with no loops and about 25 with both loops. The mediu
 models, so it sets the daily ceiling: 100 requests a day is about 4 to 7 Quick runs, or 9 without
 loops. Time is mostly spent waiting for per-minute token windows, not on the calls themselves.
 
+**Measured in Phase 3** (the same team, driven only through the HTTP API), three real Quick runs on
+2026-12-21, plus 5 direct diagnostic calls to Qwen (D39):
+
+| Run | LLM calls | Tokens | Tavily | Time | Loops | Review |
+| --- | --- | --- | --- | --- | --- | --- |
+| Four-day work week (both pauses answered) | 24 | 46,683 | 18 | 3.3 min | research 1, revise 1 | 0.58, then 0.78 |
+| Heat pumps in cold climates | 20 | 35,851 | 13 | 2.1 min | research 1 | 0.86 |
+| Heat pumps again, after the Qwen fix (planner and search cached) | 16 | 40,025 | 9 | 3.5 min | research 1 | 0.87 |
+
+Requests by model across the three runs: gpt-oss-120b 15, qwen 14 (plus 5 diagnostic), gpt-oss-20b 31.
+
 | Depth | Sub-questions | LLM calls per run | Budget cap (`CALL_BUDGET_BY_DEPTH`) |
 | --- | --- | --- | --- |
-| Quick | 3 | 13 to 25 (measured) | 28 |
+| Quick | 3 | 13 to 25 (measured in 6 runs) | 28 |
 | Standard | 5 | about 20 to 35 (estimate) | 40 |
 | Deep | 6, up to 2 research rounds | about 30 to 50 (estimate) | 55 |
 
@@ -91,9 +102,9 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 2. **429 handling.** On HTTP 429, read the `retry-after` header if present, wait, retry up to 3 times with backoff. Then try the fallback tier's model once. Then fail the agent with a clear message. A 429 that says "Request too large" is never retried as is: if it names an OTPM limit the call is resized and sent again at once, otherwise it goes straight to the fallback model. Error text shown to users has account IDs and upgrade links removed.
 3. **Daily counter.** Table `model_usage(model, date, requests, tokens)`. Increment after each call. `GET /api/usage` returns today's usage and estimated runs left per depth.
 4. **Small context.** Researchers pass trimmed snippets (max about 600 characters per source), never whole pages. Writer splits long reports into two calls. Every prompt is checked against `MAX_PROMPT_TOKENS` (default 5,000 for an 8K TPM model) before sending.
-5. **Structured output.** Use `ChatGroq(...).with_structured_output(Schema, method="json_schema")` where the model supports strict JSON schema; otherwise `method="json_mode"` plus Pydantic validation and one retry. Groq's docs note that streaming and tool use are not supported together with structured outputs, which is another reason we don't use LLM tool calling.
-6. **Response cache.** SQLite table `llm_cache(key, response, created_at)`, key = SHA-256 of model + full prompt + schema name. On by default in development (`CACHE_LLM_RESPONSES=true`).
-7. **Replay mode.** `REPLAY_MODE=true` or `?replay=<run_id>` streams a stored run's events with original timing. Zero API calls. This is the safe path for the live pitch.
+5. **Structured output.** Request `response_format` `json_schema` where the model handles it; otherwise `json_object` with the schema in the prompt, plus Pydantic validation and one retry. A model that rejects `json_schema` is switched for the rest of the process. Models in `JSON_OBJECT_MODELS` (default `qwen/qwen3.8-27b`) start in `json_object`: under `json_schema` Qwen returns the shortest valid object, an empty findings list (D39). Every answer then goes through `clean_model()` (no em dashes or odd spaces, D44). Groq's docs note that streaming and tool use are not supported together with structured outputs, which is another reason we don't use LLM tool calling.
+6. **Response cache.** SQLite table `llm_cache(key, response, created_at)`, key = SHA-256 of model + full prompt + schema name (+ output mode for `json_object` models). On by default in development (`CACHE_LLM_RESPONSES=true`).
+7. **Replay mode.** `REPLAY_MODE=true`, or `POST /runs` with `"replay": true`, picks a stored run; `/replay/{run_id}/stream` sends its events with the original timing (long gaps shortened, D42). Zero API calls. This is the safe path for the live pitch.
 8. **Concurrency.** `MAX_PARALLEL_AGENTS=2` by default (pass as `max_concurrency` in the LangGraph run config). Raise only if your limits allow.
 9. **Temperature.** 0.2 for all agents except Writer (0.4).
 10. **Spill-over.** If the agent's model would make it wait more than `SPILL_OVER_WAIT_S` (15 s) and the fallback model has room right now, or its wait is at least 15 s shorter (and it has requests left today), the call goes to the fallback model with a warning instead of waiting. A waiting call re-checks every 2 s, so a call that used fewer tokens than it reserved frees the queue at once.

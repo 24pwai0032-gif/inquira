@@ -72,6 +72,13 @@ FACT_CHECK_PROMPT_TOKENS = 3000
 # Supervisor: LLM call budget per run. When the next loop round would not fit (with the calls
 # still needed to finish the report), the loop stops and a warning says why.
 CALL_BUDGET_BY_DEPTH: dict[str, int] = {"quick": 28, "standard": 40, "deep": 55}
+# Groq requests a run may need per tier, for the quota check before a run starts. Quick is the
+# worst case measured in Phase 2 (both loops); the medium tier also takes spill-over calls.
+ESTIMATED_CALLS_BY_DEPTH: dict[str, dict[str, int]] = {
+    "quick": {"large": 7, "medium": 11, "small": 7},
+    "standard": {"large": 9, "medium": 15, "small": 11},
+    "deep": {"large": 12, "medium": 20, "small": 16},
+}
 CALLS_TO_FINISH = 5  # fact-check, write, cite, review, with one spare
 CALLS_PER_REVISION = 3  # writer, citation, reviewer
 
@@ -125,6 +132,9 @@ class Settings(BaseSettings):
     max_prompt_tokens: PositiveInt = 5000
     # gpt-oss models only: low keeps reasoning tokens inside the tokens/min budget.
     reasoning_effort: Literal["low", "medium", "high"] = "low"
+    # Models that get json_object (schema in the prompt) instead of json_schema. Under
+    # json_schema, qwen answers with the shortest valid object ({"findings": []}) (D39).
+    json_object_models: str = "qwen/qwen3.8-27b"
 
     # ---- Search ----
     tavily_api_key: SecretStr = SecretStr("")
@@ -149,6 +159,10 @@ class Settings(BaseSettings):
     # ---- Optional tracing ----
     langsmith_api_key: SecretStr = SecretStr("")
     langsmith_tracing: bool = False
+
+    @property
+    def json_object_model_list(self) -> set[str]:
+        return {m.strip() for m in self.json_object_models.split(",") if m.strip()}
 
     @property
     def cors_origin_list(self) -> list[str]:

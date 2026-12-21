@@ -176,9 +176,22 @@ def test_apa_and_ieee_references_for_web_pages_and_papers() -> None:
         "Khan, A., & Smith, J. Q. (2023). AI tutors in schools. *arXiv*. https://arxiv.org/abs/1"
     )
     assert format_reference(pap, "ieee", TODAY) == (
-        'A. Khan, and J. Q. Smith, "AI tutors in schools," *arXiv*, 2023. [Online]. '
+        'A. Khan and J. Q. Smith, "AI tutors in schools," *arXiv*, 2023. [Online]. '
         "Available: https://arxiv.org/abs/1"
     )
+
+
+def test_a_title_ending_in_a_question_mark_gets_no_extra_stop() -> None:
+    web = source(title="Could a four-day week work?", publisher="eures.europa.eu")
+    assert "*Could a four-day week work?* Retrieved" in format_reference(web, "apa", TODAY)
+    assert '"Could a four-day week work?" eures' in format_reference(web, "ieee", TODAY)
+    pap = source(title="Does it help?", kind="paper", year=2020, publisher="arXiv")
+    assert "Does it help? *arXiv*." in format_reference(pap, "apa", TODAY)
+
+
+def test_markers_are_sorted_and_deduplicated() -> None:
+    text = "Gains vary. [S32, S4, S27, S4] Fine [S2]."
+    assert normalise_markers(text) == "Gains vary [S4, S27, S32]. Fine [S2]."
 
 
 def test_references_list_only_cited_known_sources_in_id_order() -> None:
