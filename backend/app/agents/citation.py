@@ -5,8 +5,9 @@ Code first:
 - every [S#] is checked against the kept sources; unknown ids are removed, never kept
 - sentences with no marker are collected (short lines and list intros are skipped)
 LLM (only when there are uncited sentences): add a marker where a verified claim supports the
-sentence, or mark it for removal. Code applies the answer: it only inserts markers for known ids
-(the sentence text itself never changes) and only removes sentences it listed as uncited.
+sentence, or mark it for removal. Code applies the answer: it only inserts markers for ids behind
+a verified claim (the sentence text itself never changes) and only removes sentences it listed
+as uncited.
 References are formatted by code from stored metadata, APA or IEEE (D30), so nothing can be
 invented. Writes report (CitedReport).
 """
@@ -277,7 +278,7 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
 
         removed: list[str] = []
         uncited = find_uncited(sections)
-        if uncited and claims:
+        if uncited:  # with no claims left, the model can only keep or remove sentences
             span.log(f"{len(uncited)} sentences have no citation; matching them to claims")
             fixes = await span.llm(
                 CitationFixes,
@@ -288,7 +289,9 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
                     "verified_claims": claims_text(claims),
                 },
             )
-            sections, added, removed = apply_fixes(sections, uncited, fixes, known)
+            # a marker the model adds must point to a source behind a verified claim
+            backed = {i for c in claims for i in c.source_ids} & known
+            sections, added, removed = apply_fixes(sections, uncited, fixes, backed)
             span.log(f"Added markers to {added} sentences, removed {len(removed)}")
             for sentence in removed:
                 span.warn(f"Removed a sentence no source supports: {truncate(sentence, 140)}")

@@ -118,3 +118,70 @@ Source titles are left as the publisher wrote them.
 
 **D27. Provider errors are trimmed.** Groq's 429 text includes the organization ID and an upgrade
 link. `provider_message()` removes both before the text can reach warnings, logs or the UI.
+
+## Phase 2: the full agent team
+
+**D28. `auto_approve` input.** Tests, evals and `python -m app.cli --yes` run without pausing. Both
+pause nodes skip `interrupt()`, and the Clarifier is told nobody will answer, so it picks sensible
+defaults. If it still returns no goal, the question becomes the goal.
+
+**D29. The Supervisor is two small nodes.** `supervisor_research` (after the Analyst) and
+`supervisor_review` (after the Reviewer) write `next_step`; `routing.after_analysis` and
+`routing.after_review` read it. That way the Supervisor shows in the live view at both decision
+points and its warnings land in state. Code decides the caps, the pass mark and an LLM call budget
+per depth (Quick 28, Standard 40, Deep 55; a loop round must leave room for the calls that finish
+the report). The Supervisor LLM is asked only when a research-more request is borderline: a single
+gap, or a Quick run.
+
+**D30. Citation Agent: code does what code can.** The LLM only handles sentences with no marker
+(schema `CitationFixes`), and the call is skipped when every sentence is cited. Code inserts the
+markers it returns, only for ids behind a verified claim, without changing a word, and only removes
+sentences that code listed as uncited. References are formatted by code from stored metadata (APA
+or IEEE), so a reference can never be invented. The Writer's revision starts from the cited text,
+so the Citation Agent's fixes survive a revision.
+
+**D31. How rounds are counted.** `research_round` is the number of research rounds done (the
+Analyst sets it, starting at 1); another round runs only while it is below `MAX_RESEARCH_ROUNDS`, so
+at most 2 rounds of research. `revision` is the number of rewrites (0 for the first draft); the
+Writer runs again only while it is below `MAX_REVISIONS`, so at most 2 rewrites. Tests check both
+caps.
+
+**D32. Fact-Checker keeps the Analyst's words.** Claim text and source ids always come from the
+Analyst; the model only gives the label and note, so it cannot reword a claim to make it pass. A
+claim the model skips counts as unsupported. `verified_claims` keeps all three labels (the Writer
+uses supported and weak only), and unsupported ones are logged as warnings. Evidence is split into
+batches of about 3,000 prompt tokens.
+
+**D33. Source Evaluator keeps every source with a `keep` flag.** Dropped sources stay in
+`ranked_sources` with `keep: false`, so ids stay stable across rounds; findings that cite only
+dropped sources are removed from `ranked_findings`. Only new sources are scored each round, in
+batches of 15. A source the model skips gets default scores from its domain hint.
+
+**D34. Phase 2 gate with 3 real runs.** The gate asks for 5 test reports; the build rules allow 3
+real runs per phase. The other 2 reports are mocked end to end runs in which the fake Writer cites
+invented ids (`S98`, `S99`), proving they never reach the report
+(`test_invented_citation_ids_never_reach_the_report`).
+
+**D35. Paper search.** arXiv queries require every key term (`all:a AND all:b`, up to 4 terms):
+a plain query matches any word and returned unrelated computer science papers for a health
+question. A provider that fails is skipped for 10 minutes with one warning. On 2026-12-21 the
+public Semantic Scholar pool answered 429 to every request, so the Paper Researcher added no
+findings in the real runs. A free Semantic Scholar API key (`SEMANTIC_SCHOLAR_API_KEY`) should fix
+this; OpenAlex (free, no key) is the fallback option if it does not.
+
+**D36. Limiter re-checks while waiting.** A waiting call wakes every 2 s instead of sleeping the
+whole window, so a call that used fewer tokens than it reserved frees the queue at once. Spill-over
+also moves a call when the fallback's wait is at least 15 s shorter (rule 10 in
+`05-free-tier-groq.md`).
+
+**D37. No findings, no analysis.** In gate run 1 every researcher returned an empty list (the
+sub-questions asked for exact internal metrics) and the Analyst wrote 9 claims from nothing; the
+Fact-Checker caught 7. Now the Analyst makes no LLM call when there are no findings, its prompt
+says every key claim must come from the findings, the Planner keeps sub-questions short and
+answerable, and researchers extract partial answers instead of returning nothing.
+
+**D38. Checkpoint serializer allowlist.** The SQLite checkpointer revives only LangGraph's safe types
+plus the Pydantic classes in `app/schemas/agents.py` (`make_serializer()` in `graph/builder.py`),
+instead of the permissive default. A test resumes a paused run from a new connection and checks the
+state comes back as Pydantic models.
+

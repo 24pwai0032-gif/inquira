@@ -32,18 +32,18 @@ Open question: the actual pitch date, which decides how much stretch work fits.
 
 ## Phase 2: Full agent team (week 2)
 
-- [ ] Clarifier with `interrupt()`; CLI asks the questions in the terminal
-- [ ] Planner with plan review `interrupt()`; CLI shows plan and accepts "y" or edits
-- [ ] SQLite checkpointer; resume with `Command(resume=...)`
-- [ ] Paper Researcher with `tools/arxiv.py` and `tools/semantic_scholar.py`
-- [ ] Source Evaluator with `core/domains.py` rules and final `S#` IDs
-- [ ] Analyst plus `routing.after_analysis` research-more loop (cap 2)
-- [ ] Fact-Checker; unsupported claims dropped and logged
-- [ ] Writer with `[S#]` markers and revision mode
-- [ ] Citation Agent: code marker checker + LLM fixes + APA/IEEE references
-- [ ] Reviewer plus `routing.after_review` revise loop (cap 2)
-- [ ] Supervisor budget rules in `routing.py`
-- [ ] Unit tests: routing, citation checker, rate limiter, schemas
+- [x] Clarifier with `interrupt()`; CLI asks the questions in the terminal
+- [x] Planner with plan review `interrupt()`; CLI shows plan and accepts "y" or edits
+- [x] SQLite checkpointer; resume with `Command(resume=...)`
+- [x] Paper Researcher with `tools/arxiv.py` and `tools/semantic_scholar.py`
+- [x] Source Evaluator with `core/domains.py` rules and final `S#` IDs
+- [x] Analyst plus `routing.after_analysis` research-more loop (cap 2)
+- [x] Fact-Checker; unsupported claims dropped and logged
+- [x] Writer with `[S#]` markers and revision mode
+- [x] Citation Agent: code marker checker + LLM fixes + APA/IEEE references
+- [x] Reviewer plus `routing.after_review` revise loop (cap 2)
+- [x] Supervisor budget rules in `routing.py`
+- [x] Unit tests: routing, citation checker, rate limiter, schemas
 
 **Gate:** every citation in 5 test reports points to a stored source; both loops fire at least once in testing and stop at the cap.
 

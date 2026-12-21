@@ -15,7 +15,7 @@ async def test_requests_per_minute_cap_makes_the_next_call_wait() -> None:
     await lim.acquire(10)
     assert clock.sleeps == []
     r = await lim.acquire(10)
-    assert r.waited_s == pytest.approx(60.05, abs=0.01)
+    assert r.waited_s == pytest.approx(60.0, abs=0.1)
 
 
 async def test_tokens_per_minute_cap_makes_the_next_call_wait() -> None:
@@ -24,7 +24,7 @@ async def test_tokens_per_minute_cap_makes_the_next_call_wait() -> None:
     await lim.acquire(600)
     clock.now += 10
     r = await lim.acquire(600)
-    assert r.waited_s == pytest.approx(50.05, abs=0.01)
+    assert r.waited_s == pytest.approx(50.0, abs=0.1)
 
 
 async def test_settling_real_tokens_frees_room() -> None:
@@ -76,10 +76,25 @@ async def test_output_tokens_per_minute_window() -> None:
     r = await lim.acquire(1000, out_tokens=600)  # 400 + 600 fits
     assert r.waited_s == 0
     r = await lim.acquire(1000, out_tokens=600)  # 1000 + 600 does not
-    assert r.waited_s == pytest.approx(60.05, abs=0.01)
+    assert r.waited_s == pytest.approx(60.0, abs=0.1)
 
 
 async def test_output_bigger_than_otpm_is_refused() -> None:
     lim = SlidingWindowLimiter(10, 10_000, otpm=500, clock=FakeClock())
     with pytest.raises(RequestTooLarge):
         await lim.acquire(100, out_tokens=501)
+
+
+async def test_waiting_call_wakes_early_when_an_earlier_call_settles_small() -> None:
+    clock = FakeClock()
+    lim = SlidingWindowLimiter(10, 1000, clock=clock, sleep=clock.sleep)
+    first = await lim.acquire(900)
+
+    async def settle_soon(seconds: float) -> None:
+        await clock.sleep(seconds)
+        if clock.now >= 1004:  # four seconds in, the first call turns out small
+            lim.settle(first, 100)
+
+    lim._sleep = settle_soon
+    r = await lim.acquire(800)
+    assert r.waited_s == pytest.approx(4.0, abs=0.1)

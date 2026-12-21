@@ -11,14 +11,14 @@ flowchart TD
     FAN --> PR["4. Paper Researcher"]
     W1 & W2 & WN & PR --> SE["5. Source Evaluator<br/>dedupe, domain rules, final S# IDs"]
     SE --> AN["6. Analyst"]
-    AN --> S1{"Supervisor<br/>important gaps left<br/>and research round below 2?"}
+    AN --> S1{"Supervisor<br/>important gaps left, research round<br/>below 2 and call budget left?"}
     S1 -- "research more" --> FAN
     S1 -- "continue" --> FC["7. Fact-Checker"]
     FC --> WR["8. Writer"]
     WR --> CI["9. Citation Agent"]
     CI --> RV["10. Reviewer"]
     RV --> S2{"Supervisor<br/>overall score at least 0.75?"}
-    S2 -- "no, and revision below 2" --> WR
+    S2 -- "no, revision below 2<br/>and call budget left" --> WR
     S2 -- "yes, or cap reached" --> PUB(["Publish: Markdown, PDF, DOCX<br/>plain code, no LLM"])
 
     classDef human fill:#FDF3E1,stroke:#B7791F,color:#3D2A08

@@ -15,7 +15,7 @@ From the search results below, extract the facts that answer the sub-question.
 - Each finding includes a short quote (under 40 words) copied from the source text that supports it.
 - Prefer numbers, dates, named studies and named organisations over vague statements.
 - Return 3 to 8 findings. Fewer is fine if the results are thin.
-- If the results don't answer the sub-question, return the few findings you can and nothing more.
+- Results often answer the sub-question only in part. Still extract what they say about its topic: a finding may be broader or narrower than the sub-question. Return an empty list only when no result is about the topic at all.
 
 # Output
 Return JSON that matches the schema: a list of findings.

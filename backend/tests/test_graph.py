@@ -74,6 +74,7 @@ class FakeTeam:
     invent_ids: bool = False
     supervisor_says: str = "research_more"
     reviews: int = 0
+    empty_research: bool = False
 
     def __call__(self, request):
         name = schema_name(request)
@@ -93,6 +94,8 @@ class FakeTeam:
 
     def ResearcherOutput(self, text: str) -> dict:  # noqa: N802
         ids = re.findall(r"\[(tmp-[0-9a-f]{8})\]", text)
+        if self.empty_research:
+            return {"findings": []}
         if "You are the Paper Researcher" in text:
             subs = re.findall(r"^- (Q\d+): ", text, re.M)
             claims = [(subs[0], f"Paper claim from {i}", [i]) for i in ids]
@@ -155,7 +158,9 @@ class FakeTeam:
         }
 
     def WriterOutput(self, text: str) -> dict:  # noqa: N802
-        ids = sorted(set(re.findall(r"S\d+", text)), key=lambda s: int(s[1:]))
+        groups = re.findall(r"^- \[([S\d, ]+)\] \((?:supported|weak)\)", text, re.M)
+        found = {i for g in groups for i in g.split(", ")}
+        ids = sorted(found, key=lambda s: int(s[1:]))
         body = " ".join(f"A fact [{sid}]." for sid in ids)
         body += f" {UNCITED} {UNSUPPORTED}"
         if self.invent_ids:
@@ -166,7 +171,7 @@ class FakeTeam:
         ]
         return {
             "title": "AI tutors in Pakistan",
-            "summary": f"Short answer [{ids[0]}].",
+            "summary": f"Short answer [{ids[0]}]." if ids else "Little is known so far.",
             "sections": sections,
         }
 
@@ -301,6 +306,18 @@ async def test_full_team_with_both_pauses(run_graph) -> None:
     for t in ("clarify_needed", "plan_ready", "source_found", "source_ranked", "review_scored"):
         assert t in types, t
     assert "loop" not in types
+
+
+async def test_empty_research_never_turns_into_invented_claims(run_graph) -> None:
+    client = FakeLLMClient(FakeTeam(empty_research=True))
+    final, _, _ = await run_graph(client)
+    assert calls(client, "Analysis") == 0  # nothing to analyse: no LLM call
+    assert final["analysis"].key_claims == [] and final["verified_claims"] == []
+    assert any("found nothing usable" in w for w in final["warnings"])
+    body = "\n".join(report_texts(final))
+    assert UNSUPPORTED not in body
+    assert f"{UNCITED[:-1]} [S1]" not in body  # no claim backs S1, so its marker is refused
+    assert final["report"].references == []
 
 
 async def test_edited_plan_replaces_the_original(run_graph) -> None:

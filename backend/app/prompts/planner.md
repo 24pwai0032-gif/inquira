@@ -10,6 +10,7 @@ Write a short research brief, split the goal into sub-questions, give search que
 
 # Rules for sub-questions
 - Each sub-question covers a distinct part of the goal. No overlap.
+- Keep each sub-question short (under 20 words) and answerable from public sources: ask what is known, not for exact internal metrics that are rarely published.
 - Give each an id: Q1, Q2, ...
 - Give 2 to 4 search queries per sub-question: start broad, then narrow (add region, year, or specific terms).
 - Set `needs_papers: true` only when academic evidence clearly matters (effects, studies, measured outcomes, technical methods).

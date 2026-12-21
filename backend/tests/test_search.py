@@ -74,3 +74,10 @@ async def test_max_results_respected(services) -> None:
     tavily = FakeTavily(lambda q: [result(f"https://e.org/{i}") for i in range(9)])
     s = await services(tavily)
     assert len(await s.deps.search.search("q", "quick")) == 5
+
+
+def test_file_tags_are_stripped_from_titles() -> None:
+    from app.agents.web_researcher import clean_title
+
+    assert clean_title("[PDF] Effectiveness of EV subsidies") == "Effectiveness of EV subsidies"
+    assert clean_title("[S1] stays") == "[S1] stays"

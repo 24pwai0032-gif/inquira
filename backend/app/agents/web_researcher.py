@@ -7,6 +7,7 @@ Writes findings and sources (temporary tmp-... ids; the Source Evaluator assigns
 """
 
 import asyncio
+import re
 
 from langchain_core.runnables import RunnableConfig
 
@@ -33,13 +34,21 @@ def dedupe(results: list[RawResult], limit: int) -> list[RawResult]:
     return unique[:limit]
 
 
+FILE_TAG = re.compile(r"^\[(?:PDF|HTML|DOC|DOCX|PPT)\]\s*", re.I)
+
+
+def clean_title(title: str) -> str:
+    """Search engines prefix some titles with a file tag: '[PDF] Effectiveness of ...'."""
+    return FILE_TAG.sub("", title).strip() or title
+
+
 def to_sources(results: list[RawResult], texts: dict[str, str] | None = None) -> list[Source]:
     texts = texts or {}
     return [
         Source(
             id=temp_source_id(r.url),
             url=r.url,
-            title=truncate(r.title, 200),
+            title=truncate(clean_title(r.title), 200),
             kind="web",
             publisher=domain(r.url),
             snippet=truncate(texts.get(r.url) or r.content, SNIPPET_CHARS),

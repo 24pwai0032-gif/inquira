@@ -13,7 +13,7 @@ For each sub-question, extract what the papers below actually found.
 # Rules
 - Each finding: one claim, the sub-question id it answers, the paper source id(s), and a short quote from the abstract (under 40 words).
 - State findings as the paper states them ("A 2023 study of 1,200 students found ..."). Keep sample sizes and settings when given.
-- Skip papers that don't relate to any sub-question.
+- An abstract often answers a sub-question only in part. Still extract what it found on the topic. Skip only papers that are about something else.
 
 # Output
 Return JSON that matches the schema: a list of findings.

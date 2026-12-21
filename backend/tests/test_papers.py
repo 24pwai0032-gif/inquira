@@ -87,7 +87,7 @@ async def test_arxiv_results_are_mapped(monkeypatch) -> None:
 
     monkeypatch.setattr(arxiv_tool, "_get_client", lambda page_size: FakeClient())
     papers = await arxiv_tool.arxiv_search("llm tutors", 3)
-    assert seen == {"query": "llm tutors", "max": 3}
+    assert seen == {"query": "all:llm AND all:tutors", "max": 3}
     assert papers[0].url == "https://arxiv.org/abs/2401.00001v2"
     assert (papers[0].title, papers[0].abstract, papers[0].year, papers[0].venue) == (
         "Tutoring with LLMs",
@@ -122,3 +122,40 @@ async def test_paper_service_caches_and_survives_a_failing_provider(tmp_path: Pa
         await engine.dispose()
     assert [p.title for p in first] == [p.title for p in second] == ["A study 1", "A study 2"]
     assert calls == ["q"]  # second search came from the cache
+
+
+async def test_a_failing_provider_is_skipped_for_a_while(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    engine = make_engine(settings.database_path)
+    await init_db(engine)
+    tries, now = [], [0.0]
+
+    async def flaky(query: str, limit: int):
+        tries.append(query)
+        raise httpx.ConnectError("429")
+
+    async def good(query: str, limit: int):
+        return [paper(1)]
+
+    service = PaperService(
+        SearchResultCache(make_session_factory(engine), enabled=False),
+        arxiv=good,
+        semantic_scholar=flaky,
+        clock=lambda: now[0],
+    )
+    try:
+        await service.search("a")
+        await service.search("b")  # still cooling down: not tried
+        now[0] += 601
+        await service.search("c")
+    finally:
+        await engine.dispose()
+    assert tries == ["a", "c"]
+
+
+def test_arxiv_query_needs_every_key_term() -> None:
+    q = arxiv_tool.build_query("What are the health effects of micro-plastics on humans?")
+    assert q == "all:health AND all:effects AND all:micro-plastics AND all:humans"
+    assert arxiv_tool.build_query("ev subsidies adoption china evidence") == (
+        "all:ev AND all:subsidies AND all:adoption AND all:china"
+    )

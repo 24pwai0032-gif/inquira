@@ -63,13 +63,25 @@ So a Phase 1 Quick run is 5 calls and about 10K tokens. Tokens are the tighter l
 two researchers on Qwen in one minute already fill its 1,000 output tokens/min, which is why the third
 spills over to the medium model (rule 10).
 
-**Planning estimate for the full team** (to re-measure at the end of Phase 2):
+**Measured in Phase 2** (the full team of 10 agents plus the Supervisor), three real Quick runs on
+2026-12-21:
 
-| Depth | Sub-questions | LLM calls per run |
-| --- | --- | --- |
-| Quick | 3 | about 15 |
-| Standard | 5 | about 22 |
-| Deep | 6, up to 2 research rounds | about 35 |
+| Run | LLM calls | Tokens | Tavily | Time | Loops | Requests by model (120b / qwen / 20b) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Remote work and productivity (both pauses answered) | 25 | 42,780 | 15 | 4.5 min | research 1, revise 1 | 7 / 7 / 11 |
+| Microplastics and health | 22 | 46,476 | 18 | 3.4 min | research 1 | 5 / 6 / 11 |
+| EV subsidies | 13 | 25,331 | 9 | 2.2 min | none | 4 / 2 / 7 |
+
+A Quick run costs 13 calls with no loops and about 25 with both loops. The medium model
+(gpt-oss-20b) carries the most requests because it is the fallback for the busy small and large
+models, so it sets the daily ceiling: 100 requests a day is about 4 to 7 Quick runs, or 9 without
+loops. Time is mostly spent waiting for per-minute token windows, not on the calls themselves.
+
+| Depth | Sub-questions | LLM calls per run | Budget cap (`CALL_BUDGET_BY_DEPTH`) |
+| --- | --- | --- | --- |
+| Quick | 3 | 13 to 25 (measured) | 28 |
+| Standard | 5 | about 20 to 35 (estimate) | 40 |
+| Deep | 6, up to 2 research rounds | about 30 to 50 (estimate) | 55 |
 
 The run's estimated cost is checked against remaining daily quota **before** starting. If it doesn't fit, the UI says so and suggests Quick depth or replay mode.
 
@@ -84,7 +96,7 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 7. **Replay mode.** `REPLAY_MODE=true` or `?replay=<run_id>` streams a stored run's events with original timing. Zero API calls. This is the safe path for the live pitch.
 8. **Concurrency.** `MAX_PARALLEL_AGENTS=2` by default (pass as `max_concurrency` in the LangGraph run config). Raise only if your limits allow.
 9. **Temperature.** 0.2 for all agents except Writer (0.4).
-10. **Spill-over.** If the agent's model would make it wait more than `SPILL_OVER_WAIT_S` (15 s) and the fallback model has room right now (and requests left today), the call goes to the fallback model with a warning instead of waiting.
+10. **Spill-over.** If the agent's model would make it wait more than `SPILL_OVER_WAIT_S` (15 s) and the fallback model has room right now, or its wait is at least 15 s shorter (and it has requests left today), the call goes to the fallback model with a warning instead of waiting. A waiting call re-checks every 2 s, so a call that used fewer tokens than it reserved frees the queue at once.
 
 ## Other free services
 

@@ -102,7 +102,7 @@ async def test_429_waits_for_retry_after_then_succeeds(setup) -> None:
     llm, client, clock, _ = await setup(RateLimited("slow down", retry_after=7), reply(GOOD))
     result = await ask(llm)
     assert result.value.text == "ok"
-    assert any(s == pytest.approx(7.05, abs=0.01) for s in clock.sleeps)
+    assert sum(clock.sleeps) == pytest.approx(7.05, abs=0.1)
     assert len(client.requests) == 2
 
 
@@ -236,7 +236,7 @@ async def test_no_spill_when_the_fallback_is_busy_too(setup) -> None:
     await ask(llm, agent="clarifier", user="b")  # medium model now busy too
     await ask(llm, agent="planner", user="c")
     assert [r.model for r in client.requests][-1] == "openai/gpt-oss-120b"
-    assert clock.sleeps and clock.sleeps[-1] == pytest.approx(60.05, abs=0.1)
+    assert sum(clock.sleeps) == pytest.approx(60.0, abs=0.2)
 
 
 def test_provider_message_drops_account_details() -> None:
@@ -254,3 +254,16 @@ def test_provider_message_drops_account_details() -> None:
     text = provider_message(Err())
     assert "org_" not in text and "Upgrade" not in text and "https" not in text
     assert text.endswith("(OTPM): Limit 1000, Requested 1148.")
+
+
+async def test_spills_when_the_fallback_wait_is_much_shorter(setup) -> None:
+    llm, client, clock, _ = await setup(
+        reply(GOOD), reply(GOOD), reply(GOOD), rpm_large=1, rpm_medium=1, cache=False
+    )
+    await ask(llm, agent="clarifier", user="a")  # medium: busy until t+60
+    clock.now += 39
+    await ask(llm, agent="planner", user="b")  # large: busy until t+99
+    clock.now += 1
+    result = await ask(llm, agent="planner", user="c")  # large waits 59 s, medium only 20 s
+    assert result.model == "openai/gpt-oss-20b"
+    assert sum(clock.sleeps) == pytest.approx(20.0, abs=0.2)

@@ -15,6 +15,7 @@ Write the report title, a summary, and one section per outline item.
 
 # Rules
 - Use only claims with status supported or weak. Never add facts of your own.
+- Advice or recommendations only when they follow directly from the claims, with the markers of those claims. No general tips.
 - End every factual sentence with its citation markers, for example `[S3]` or `[S3, S7]`, using the claim's source ids.
 - Word weak claims carefully: "some evidence suggests", "one study reports".
 - Where sources disagree, say so and cite both sides.

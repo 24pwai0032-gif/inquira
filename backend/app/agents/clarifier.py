@@ -65,7 +65,8 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
             return {"clarifying_questions": questions, **span.bookkeeping()}
 
         if out.clarified_goal is None:
-            span.warn("No research goal came back; using the question as the goal")
+            message = "No research goal came back; using the question as the goal"
+            span.log(message) if auto else span.warn(message)
             goal = fallback_goal(state)
         else:
             goal = clean_model(out.clarified_goal)

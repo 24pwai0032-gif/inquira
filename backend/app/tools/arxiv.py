@@ -5,6 +5,7 @@ few seconds: one shared client keeps a 3 second gap, and a lock stops parallel c
 """
 
 import asyncio
+import re
 from typing import Any
 
 from app.tools.types import Paper
@@ -23,15 +24,57 @@ def _get_client(page_size: int) -> Any:
     return _client
 
 
+STOPWORDS = {
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "by",
+    "do",
+    "does",
+    "for",
+    "from",
+    "how",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "vs",
+    "what",
+    "when",
+    "which",
+    "who",
+    "why",
+    "with",
+}
+MAX_TERMS = 4
+
+
 def _clean(text: str) -> str:
     return " ".join(text.split())
+
+
+def build_query(text: str) -> str:
+    """'health effects of microplastics' -> 'all:health AND all:effects AND all:microplastics'.
+
+    A plain multi-word query matches any word, which brings back unrelated papers.
+    """
+    words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9-]+", text.lower()) if w not in STOPWORDS]
+    terms = list(dict.fromkeys(words))[:MAX_TERMS]
+    return " AND ".join(f"all:{t}" for t in terms) or text
 
 
 async def arxiv_search(query: str, max_results: int) -> list[Paper]:
     import arxiv
 
     def _run() -> list[Any]:
-        search = arxiv.Search(query=query, max_results=max_results)
+        search = arxiv.Search(query=build_query(query), max_results=max_results)
         return list(_get_client(max_results).results(search))
 
     async with _lock:

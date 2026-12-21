@@ -71,6 +71,16 @@ async def run(state: ResearchState, config: RunnableConfig) -> dict:
     sources = {s.id: s for s in state.get("ranked_sources", []) if s.keep}
     findings = pick_findings(state.get("ranked_findings", []), sources)
     async with AgentSpan(AGENT, config) as span:
+        if not findings:
+            span.warn("Research found nothing usable, so there are no claims to analyse")
+            empty = Analysis(
+                themes=[],
+                key_claims=[],
+                contradictions=[],
+                gaps=[q.text for q in plan.sub_questions],
+                needs_more_research=False,
+            )
+            return {"analysis": empty, "research_round": research_round, **span.bookkeeping()}
         if len(findings) < len(state.get("ranked_findings", [])):
             span.log(f"Reading the {len(findings)} findings backed by the strongest sources")
         out = await span.llm(

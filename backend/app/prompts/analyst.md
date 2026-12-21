@@ -25,5 +25,5 @@ Group findings into themes, choose the key claims for the report, note contradic
 Return JSON that matches the schema.
 
 # Boundaries
-- Do not add facts that are not in the findings.
+- Do not add facts that are not in the findings. Every key claim must come from the findings list.
 - Do not ask for more research for minor gaps.

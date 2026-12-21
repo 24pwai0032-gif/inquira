@@ -48,6 +48,7 @@ MAX_RETRY_AFTER_S = 60.0
 # Room left in tokens/min after the prompt, so the request never exceeds TPM.
 TPM_SAFETY_MARGIN = 200
 OTPM_SAFETY_MARGIN = 100
+LIMITER_RECHECK_S = 2.0
 MIN_OUTPUT_TOKENS = 400
 
 
@@ -324,10 +325,13 @@ class SlidingWindowLimiter:
         async with self._lock:
             while (wait := self.wait_needed(tokens, out_tokens)) > 0:
                 wait += 0.05
-                if on_wait:
+                if on_wait and not waited:
                     on_wait(wait)
-                await self._sleep(wait)
-                waited += wait
+                # Sleep in short steps: when an earlier call settles with fewer tokens than it
+                # reserved, room opens up before the window would have moved on.
+                step = min(wait, LIMITER_RECHECK_S)
+                await self._sleep(step)
+                waited += step
             entry = [self._clock(), float(tokens), float(out_tokens)]
             self._events.append(entry)
             return Reservation(entry, waited)
@@ -565,15 +569,14 @@ class LLMService:
         max_out: int,
         temperature: float,
     ) -> bool:
-        """True when the agent's model would make it wait long and the fallback is free now."""
+        """True when the agent's model would make it wait long and the fallback is much sooner."""
         try:
             request, prompt_est = self._fit(model, tier, messages, schema, max_out, temperature)
         except LLMCallFailed:
             return False
         out = request.max_tokens if self.limiter(model, tier).otpm else 0
-        if self.limiter(model, tier).wait_needed(prompt_est + request.max_tokens, out) <= (
-            SPILL_OVER_WAIT_S
-        ):
+        wait = self.limiter(model, tier).wait_needed(prompt_est + request.max_tokens, out)
+        if wait <= SPILL_OVER_WAIT_S:
             return False
         fb_model = self.settings.model_for_tier(fallback_tier)
         fb_limits = self.settings.limits_for_tier(fallback_tier)
@@ -587,7 +590,9 @@ class LLMService:
             return False
         fb_limiter = self.limiter(fb_model, fallback_tier)
         fb_out = fb_request.max_tokens if fb_limiter.otpm else 0
-        return fb_limiter.wait_needed(fb_est + fb_request.max_tokens, fb_out) == 0
+        # the fallback is free now, or its wait is at least SPILL_OVER_WAIT_S shorter
+        fb_wait = fb_limiter.wait_needed(fb_est + fb_request.max_tokens, fb_out)
+        return fb_wait <= wait - SPILL_OVER_WAIT_S
 
     async def _call_model(
         self,

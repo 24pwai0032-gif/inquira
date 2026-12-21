@@ -6,11 +6,11 @@ flowchart TD
     C -- no --> D["Route 1: the agent's tier model"]
     D --> E{"Requests left today?"}
     E -- no --> F["Route 2: fallback tier model"]
-    E -- yes --> S{"Wait over 15 s here, fallback free now?"}
+    E -- yes --> S{"Wait over 15 s here, and the fallback<br/>free now or 15 s sooner?"}
     S -- "yes: spill over (D24)" --> F
     S -- no --> G["Fit max_tokens to tokens/min and output tokens/min"]
     F --> G
-    G --> H["Limiter waits until RPM, TPM and OTPM windows have room"]
+    G --> H["Limiter waits until RPM, TPM and OTPM windows have room<br/>(re-checks every 2 s)"]
     H --> I["Groq chat call (json_schema response format)"]
     I -- "200" --> J["Settle real tokens, add to model_usage"]
     J --> K{"Pydantic validates?"}
