@@ -1,0 +1,63 @@
+[project]
+name = "inquira-backend"
+version = "0.1.0"
+description = "Inquira: multi-agent research report generator (FastAPI + LangGraph)"
+readme = "../README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Agent orchestration
+    "langgraph",
+    "langgraph-checkpoint-sqlite",
+    # LLM (Groq free tier)
+    "langchain-groq",
+    "langchain-core",
+    # API and live stream
+    "fastapi",
+    "uvicorn[standard]",
+    "sse-starlette",
+    # Validation and settings
+    "pydantic",
+    "pydantic-settings",
+    # Database
+    "sqlmodel",
+    "aiosqlite",
+    # Web search
+    "tavily-python",
+    "ddgs",
+    # Papers
+    "arxiv",
+    # Export (xhtml2pdf instead of WeasyPrint: no GTK needed on Windows, see docs/DECISIONS.md)
+    "python-docx",
+    "markdown",
+    "xhtml2pdf",
+    # HTTP and retries
+    "httpx",
+    "tenacity",
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "respx",
+]
+
+[tool.uv]
+package = false
+# Windows Smart App Control blocks native wheels released in the last few weeks.
+# uuid-utils 1.3.0 (2026-11-27) is blocked; 1.2.0 loads. Lift when 1.3+ has reputation.
+constraint-dependencies = ["uuid-utils<1.3"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
