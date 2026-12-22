@@ -18,13 +18,13 @@ Deployed on 22 December 2026 and checked against the list in section 3: health, 
 recorded reports, all three exports, a replay (0 Groq requests), one real Quick run through the UI,
 and a reload in the middle of that run (no missing or repeated events).
 
-- **API updates:** the service was created from the public repository address, not through
-  Render's GitHub connection, so do not count on pushes redeploying it. After pushing changes to
-  `backend/`: Render dashboard > `inquira-api` > **Manual Deploy** > **Deploy latest commit**
-  (or connect GitHub in the service settings once). A redeploy or a sleep wipes the disk: runs made on the
-  server go, the recorded runs come back. The Groq, Tavily and
-  model settings are set on the service (copied from `backend/.env`); `CORS_ORIGINS` lists both
-  web addresses.
+- **API updates:** Render redeploys by itself when a commit on `main` changes files under
+  `backend/` (seen on 22 December: commit `9d84a39` went live about 2 minutes after the push).
+  Commits that only touch docs or the frontend do not redeploy it. To redeploy by hand: Render
+  dashboard > `inquira-api` > **Manual Deploy** > **Deploy latest commit**. A redeploy or a
+  sleep wipes the disk and stops any run in progress: runs made on the server go, the recorded
+  runs come back. The Groq, Tavily and model settings are set on the service (copied from
+  `backend/.env`); `CORS_ORIGINS` lists both web addresses.
 - **Web app updates:** the Vercel project is not linked to GitHub, so a push does not redeploy it.
   Either link it once (Vercel > `inquira` > Settings > Git, Root Directory `frontend`), or deploy
   from a clean copy of the repo:
