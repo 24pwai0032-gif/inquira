@@ -23,8 +23,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -40,14 +40,16 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Install pnpm (version from package.json)
         run: npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - name: Generate route types (PageProps, LayoutProps)
+        run: pnpm exec next typegen
       - run: pnpm exec tsc --noEmit
       - run: pnpm test
       - run: pnpm build
