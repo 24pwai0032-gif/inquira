@@ -6,6 +6,8 @@ Inquira is a multi-agent research report generator. Ten specialised AI agents an
 
 It runs entirely on free tiers: Groq for the language models, Tavily and DuckDuckGo for web search, arXiv and Semantic Scholar for papers.
 
+**Try it:** https://inquira-research.vercel.app (the API sleeps when nobody uses it, so the first load can take about a minute).
+
 ![The live run: agents, activity and sources, with the research loop firing](docs/images/live-run.png)
 
 ## What it does
@@ -102,7 +104,7 @@ Groq's free tier allows about 100 requests a day per model, and a Quick run take
 
 ## Deploy
 
-Web app on Vercel, API in Docker on Render (both free). Step by step, with the free-plan gotchas: [docs/DEPLOY.md](docs/DEPLOY.md).
+Web app on Vercel, API in Docker on Render (both free). Live at https://inquira-research.vercel.app, with the API at https://inquira-api-128o.onrender.com/api. Step by step, with the free-plan gotchas and how to update each part: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Repository
 

@@ -78,9 +78,9 @@ the friend test is still to be done by a person.
 
 ## Phase 5: Quality and pitch (week 4)
 
-- [x] 20-question eval set and judge (`12-evals.md`); record baseline scores (5 of 20 judged so far)
+- [x] 20-question eval set and judge (`12-evals.md`); record baseline scores (9 of 20 judged so far)
 - [x] Fix prompts based on the worst 5 results; re-run and record new scores
-- [ ] Deploy frontend and backend; test on the deployed URLs
+- [x] Deploy frontend and backend; test on the deployed URLs (https://inquira-research.vercel.app, see `DEPLOY.md`)
 - [ ] Record 3 good runs for replay mode, one per depth
 - [ ] Record a 2 to 3 minute backup demo video
 - [x] Export 3 sample reports as PDF

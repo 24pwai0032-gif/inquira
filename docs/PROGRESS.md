@@ -2,6 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
+## 2026-12-22 · Deployed
+
+- **Done:** web app on Vercel at https://inquira-research.vercel.app, API on Render's free plan at https://inquira-api-128o.onrender.com/api (Docker from `main`, root `backend`). The Groq, Tavily and model settings are set on Render only; Vercel holds just `NEXT_PUBLIC_API_URL`. `DEPLOY.md` has the addresses and how to update each part.
+- **Tested on the live addresses:** health, usage, 6 recorded reports in the library, a report page (24 citations, 11 references, score card), all three exports (valid PDF, DOCX, Markdown, with the CORS header), a replay to the end (0 Groq requests), 0 browser errors. One real Quick run through the UI ("How effective is solar-powered irrigation for small farmers in South Asia?"): 20 LLM calls, 192 s, review 0.78, all exports. A reload in the middle of it caught up with no gaps (events 1..54, then 1..75).
+- **Next:** owner: backup video, "Team and ask" slide, rehearsal, friend test. Open the app 5 minutes before a pitch so the API is awake.
+- **Problems:** the first Vercel build failed because my upload filter left out `tests/`, which a typed test file imports; fixed by uploading it. Render's log service was down for a while (the app was not affected).
+- **Real Groq calls:** 20 (the live run). Tavily: a few searches.
+
 ## 2026-12-22 · After Phase 5 (model capacity, more evals)
 
 - **Done:** the app now uses Groq's own request counts (read from response headers through the Groq SDK, which replaced langchain-groq), falls back through every tier, retries a used-up model now and then, and waits for a busy model when every fallback fails (D60, D61). The deck merges all result files. Only three models on the key suit the agents, so capacity comes from using them fully.

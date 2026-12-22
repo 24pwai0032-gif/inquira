@@ -7,6 +7,34 @@ Browser ──► Vercel: Next.js (frontend/) ──(fetch + SSE, CORS)──►
                                                                      └─ SQLite in /data (resets on deploy)
 ```
 
+## Live deployment
+
+| Part | Address | Where it lives |
+| --- | --- | --- |
+| Web app | https://inquira-research.vercel.app (also https://inquira-blush.vercel.app) | Vercel project `inquira` (team `24pwai0032-gifs-projects`) |
+| API | https://inquira-api-128o.onrender.com/api | Render free web service `inquira-api`, region Virginia, Docker from `main`, root `backend` |
+
+Deployed on 22 December 2026 and checked against the list in section 3: health, usage, the 6
+recorded reports, all three exports, a replay (0 Groq requests), one real Quick run through the UI,
+and a reload in the middle of that run (no missing or repeated events).
+
+- **API updates:** Render builds `main` again when a commit changes files under `backend/`. To
+  redeploy by hand: Render dashboard > `inquira-api` > **Manual Deploy**. The Groq, Tavily and
+  model settings are set on the service (copied from `backend/.env`); `CORS_ORIGINS` lists both
+  web addresses.
+- **Web app updates:** the Vercel project is not linked to GitHub, so a push does not redeploy it.
+  Either link it once (Vercel > `inquira` > Settings > Git, Root Directory `frontend`), or deploy
+  from a clean copy of the repo:
+
+  ```bash
+  git archive HEAD frontend | tar -x -C ../inquira-deploy      # a copy with no local files
+  cd ../inquira-deploy/frontend && vercel link --yes --project inquira && vercel deploy --prod
+  ```
+
+  `vercel link` writes a `VERCEL_OIDC_TOKEN` into `.env.local`; delete it before deploying.
+  `NEXT_PUBLIC_API_URL` is set on the project for Production. If the API address changes, update
+  it there (`vercel env rm` then `vercel env add`) and redeploy.
+
 ## What to know about free plans first
 
 | Fact | What it means for Inquira | What to do |
