@@ -111,6 +111,12 @@ class RunManager:
                     return
             run = await self.store.get_run(run_id)
             if run is None or (run.status in TERMINAL and run_id not in self.tasks):
+                # it may have ended while the stored events were read: every event is stored
+                # by now, so send what came after them (run_done included)
+                for row in await self.store.events_after(run_id, last):
+                    yield row.seq, row.data
+                    if row.type in END_EVENTS:
+                        return
                 return
             while True:
                 seq, event = await queue.get()

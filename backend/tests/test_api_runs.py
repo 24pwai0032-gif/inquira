@@ -145,6 +145,28 @@ async def test_a_full_run_driven_only_through_the_api(api: Api) -> None:
     assert done["pending"] is None
 
 
+async def test_a_stream_opened_as_the_run_ends_still_gets_run_done(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run finishes between the stream reading the stored events and checking the status."""
+    done = await finish(api)
+    runs = api.app.state.runs
+    read = runs.store.events_after
+    calls = 0
+
+    async def first_read_just_before_run_done(run_id: str, seq: int = 0) -> list:
+        nonlocal calls
+        calls += 1
+        rows = await read(run_id, seq)
+        return rows[:-1] if calls == 1 else rows
+
+    monkeypatch.setattr(runs.store, "events_after", first_read_just_before_run_done)
+    events = await api.events(f"/api/runs/{done['id']}/stream")
+
+    assert events[-1][1] == "run_done"
+    assert [seq for seq, _, _ in events] == list(range(1, len(events) + 1))
+
+
 async def test_the_stream_shows_every_step_in_order(tmp_path: Path) -> None:
     team = FakeTeam(clarify=True, more_research=True, review_scores=[0.5, 0.9])
     async with serve(make_settings(tmp_path, checkpoint_db=str(tmp_path / "cp.db")), team) as api:
