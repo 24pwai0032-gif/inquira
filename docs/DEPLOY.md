@@ -21,7 +21,7 @@ and a reload in the middle of that run (no missing or repeated events).
 - **API updates:** the service was created from the public repository address, not through
   Render's GitHub connection, so do not count on pushes redeploying it. After pushing changes to
   `backend/`: Render dashboard > `inquira-api` > **Manual Deploy** > **Deploy latest commit**
-  (or connect GitHub in the service settings once). A redeploy wipes the disk: runs made on the
+  (or connect GitHub in the service settings once). A redeploy or a sleep wipes the disk: runs made on the
   server go, the recorded runs come back. The Groq, Tavily and
   model settings are set on the service (copied from `backend/.env`); `CORS_ORIGINS` lists both
   web addresses.
@@ -43,7 +43,7 @@ and a reload in the middle of that run (no missing or repeated events).
 | Fact | What it means for Inquira | What to do |
 | --- | --- | --- |
 | Render free services sleep after 15 minutes without traffic, and take about a minute to wake | The first page load before a pitch can hang | Open the app 5 minutes before you present, and keep a tab on it |
-| The disk is wiped on every deploy and restart | Runs, reports and the response cache start empty | `SEED_DEMO_RUNS=true` (the image default) loads the recorded runs in `backend/demo/demo-runs.json`, so the library and replay mode always work. Runs made on the server are lost at the next restart: download the reports you want to keep |
+| The disk is wiped on every deploy and restart, and when the service wakes from sleep | Runs, reports and the response cache start empty; the app's Groq counts start at zero and catch up from Groq's own counts on the first call | `SEED_DEMO_RUNS=true` (the image default) loads the recorded runs in `backend/demo/demo-runs.json`, so the library and replay mode always work. Runs made on the server are lost at the next restart or sleep (15 minutes without visits): download the reports you want to keep. Keeping them would need an outside database, such as a free Postgres |
 | One small instance | Runs share one process and one rate limiter, which is what the free Groq limits need anyway | Keep a single instance and a single worker (the image does) |
 | Groq free limits are per key: about 100 requests a day per model | About 5 Quick runs a day, shared by everyone using the deploy | Check `GET /api/usage` the morning of a demo. Use replay when it runs low |
 

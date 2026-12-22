@@ -1,12 +1,14 @@
 # Inquira
 
+[![CI](https://github.com/24pwai0032-gif/inquira/actions/workflows/ci.yml/badge.svg)](https://github.com/24pwai0032-gif/inquira/actions/workflows/ci.yml) [![Live demo](https://img.shields.io/badge/live%20demo-inquira--research.vercel.app-f2b544)](https://inquira-research.vercel.app)
+
 **Ask one question, get a report you can actually cite, and see exactly how the agents built it.**
 
 Inquira is a multi-agent research report generator. Ten specialised AI agents and a Supervisor plan the research, search the web and academic papers in parallel, judge sources, check facts, write the report, attach a citation to every claim and review the result. You watch them work live, approve the plan before they start, and download the finished report.
 
 It runs entirely on free tiers: Groq for the language models, Tavily and DuckDuckGo for web search, arXiv and Semantic Scholar for papers.
 
-**Try it:** https://inquira-research.vercel.app (the API sleeps when nobody uses it, so the first load can take about a minute).
+**Try it:** https://inquira-research.vercel.app. The API sleeps when nobody uses it, so the first load can take about a minute. The recorded reports are always there; reports you make on the live site last until the API next sleeps, so download the ones you want to keep.
 
 ![The live run: agents, activity and sources, with the research loop firing](docs/images/live-run.png)
 
@@ -112,6 +114,7 @@ Web app on Vercel, API in Docker on Render (both free). Live at https://inquira-
 backend/    FastAPI, LangGraph agents (app/agents), prompts (app/prompts), tools, SQLite, evals
 frontend/   Next.js app: landing, new research, live run, report, library
 docs/       the spec (01 to 15), decisions, progress, API reference, diagrams, deploy notes
+.github/    CI: lint, tests and a production build on every push and pull request
 ```
 
 ## Docs
