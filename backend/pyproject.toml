@@ -8,8 +8,8 @@ dependencies = [
     # Agent orchestration
     "langgraph",
     "langgraph-checkpoint-sqlite",
-    # LLM (Groq free tier)
-    "langchain-groq",
+    # LLM (Groq free tier): the SDK directly, so responses carry the rate-limit headers (D60)
+    "groq>=1.7,<2",
     "langchain-core",
     # API and live stream
     "fastapi",

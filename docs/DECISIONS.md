@@ -350,3 +350,23 @@ lists framing sentences in `kept_sentences`, and code removes any sentence that 
 and was not kept, including one "fixed" with an id no verified claim backs. An empty reply removes
 nothing and logs a warning, so one failed call cannot strip a report. The cost: a framing sentence
 the model forgets to list is removed too, which reads better than an uncited fact.
+
+**D60. Groq's own request counts, and a fallback chain through every tier.** After a busy day the
+app refused gpt-oss-20b ("used all 100 requests for today") while Groq's response headers showed
+17 requests left: Groq refills the daily allowance through the day, the app's counter only at UTC
+midnight. And a large-tier call fell back to the medium tier only, so with gpt-oss-120b busy and
+gpt-oss-20b used up it failed while Qwen had room. Changes: (1) the client calls the Groq SDK
+directly (`with_raw_response`; it is what langchain-groq wraps, and langchain-groq hid the headers)
+and the request count is overwritten with Groq's after every response; (2) fallbacks run through
+both other tiers, with the large model last for medium and small work, since the Writer and
+Reviewer need its requests; (3) a model the count calls used up is tried once at once and then
+every 15 minutes, because a 429 costs nothing. No other model on this key suits the agents (the
+rest are speech, guard, safety-classifier or 4K-context models), so more capacity has to come from
+using these three fully. `langchain-groq` is no longer a dependency; `groq` is.
+
+**D61. A busy model is waited for when every fallback fails.** In an eval run (e14), the Web
+Researcher's Qwen call was only busy (a wait over 15 s), so it spilled; gpt-oss-20b was used up and
+gpt-oss-120b answered with a tokens-per-day 429 (its 200K daily tokens, a limit the app does not
+count), and the run failed although Qwen would have been free within the minute. Spilling now
+remembers the agent's own model, and when every fallback fails the call waits for it, with a
+warning, instead of failing the agent.

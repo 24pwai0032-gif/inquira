@@ -23,6 +23,16 @@ Groq's rate limits page lists, for example, these limits per model:
 | openai/gpt-oss-20b | medium | 100 | 8,000 | not limited separately |
 | qwen/qwen3.8-27b | small | 100 | 8,000 | **1,000** |
 
+**The daily allowance refills through the day (measured 2026-12-21).** It is not a counter that
+resets at midnight: after a busy day, Groq's `x-ratelimit-remaining-requests` header showed 17
+requests left on gpt-oss-20b while the app's own count said all 100 were used. So the app takes
+Groq's figure from every response as the truth (rule 3) and tries a used-up model again now and
+then (rule 11).
+
+Only three models on this key suit the agents: the three above. The others it lists are speech
+models, prompt guards, a safety classifier (`gpt-oss-safeguard-20b`) and a 4K-context model
+(`allam-2-7b`), all unfit for 5K-token prompts or report writing.
+
 Some models also cap **output tokens per minute** (OTPM). Groq only reveals it in a 429 ("Request too
 large ... (OTPM): Limit 1000"). Set it as `OTPM_LARGE`, `OTPM_MEDIUM`, `OTPM_SMALL` (0 means no separate
 limit). When a 429 names an OTPM limit the code adopts it for the rest of the process and warns you to
@@ -99,8 +109,8 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 ## Implementation rules (`backend/app/services/llm.py`)
 
 1. **Per-model rate limiter.** A sliding-window limiter per model that tracks requests/min, tokens/min and, where set, output tokens/min. Before each call, estimate tokens (prompt chars / 4 + max output tokens), shrink `max_tokens` so the call fits the per-minute caps, and wait until every window has room.
-2. **429 handling.** On HTTP 429, read the `retry-after` header if present, wait, retry up to 3 times with backoff. Then try the fallback tier's model once. Then fail the agent with a clear message. A 429 that says "Request too large" is never retried as is: if it names an OTPM limit the call is resized and sent again at once, otherwise it goes straight to the fallback model. Error text shown to users has account IDs and upgrade links removed.
-3. **Daily counter.** Table `model_usage(model, date, requests, tokens)`. Increment after each call. `GET /api/usage` returns today's usage and estimated runs left per depth.
+2. **429 handling.** On HTTP 429, read the `retry-after` header if present, wait, retry up to 3 times with backoff. Then try the fallback tiers' models in order (large: medium, then small; medium: small, then large; small: medium, then large). Then fail the agent with a clear message. A 429 that says "Request too large" is never retried as is: if it names an OTPM limit the call is resized and sent again at once, otherwise it goes straight to the fallback model. Error text shown to users has account IDs and upgrade links removed.
+3. **Daily counter.** Table `model_usage(model, date, requests, tokens)`. Increment after each call, then overwrite the request count with Groq's own (`x-ratelimit-limit-requests` minus `x-ratelimit-remaining-requests`), which the client reads from the raw response (the Groq SDK is called directly for this, D60). `GET /api/usage` returns today's usage and estimated runs left per depth.
 4. **Small context.** Researchers pass trimmed snippets (max about 600 characters per source), never whole pages. Writer splits long reports into two calls. Every prompt is checked against `MAX_PROMPT_TOKENS` (default 5,000 for an 8K TPM model) before sending.
 5. **Structured output.** Request `response_format` `json_schema` where the model handles it; otherwise `json_object` with the schema in the prompt, plus Pydantic validation and one retry. A model that rejects `json_schema` is switched for the rest of the process. Models in `JSON_OBJECT_MODELS` (default `qwen/qwen3.8-27b`) start in `json_object`: under `json_schema` Qwen returns the shortest valid object, an empty findings list (D39). Every answer then goes through `clean_model()` (no em dashes or odd spaces, D44). Groq's docs note that streaming and tool use are not supported together with structured outputs, which is another reason we don't use LLM tool calling.
 6. **Response cache.** SQLite table `llm_cache(key, response, created_at)`, key = SHA-256 of model + full prompt + schema name (+ output mode for `json_object` models). On by default in development (`CACHE_LLM_RESPONSES=true`).
@@ -108,6 +118,8 @@ The run's estimated cost is checked against remaining daily quota **before** sta
 8. **Concurrency.** `MAX_PARALLEL_AGENTS=2` by default (pass as `max_concurrency` in the LangGraph run config). Raise only if your limits allow.
 9. **Temperature.** 0.2 for all agents except Writer (0.4).
 10. **Spill-over.** If the agent's model would make it wait more than `SPILL_OVER_WAIT_S` (15 s) and the fallback model has room right now, or its wait is at least 15 s shorter (and it has requests left today), the call goes to the fallback model with a warning instead of waiting. A waiting call re-checks every 2 s, so a call that used fewer tokens than it reserved frees the queue at once.
+If every fallback then fails, the call goes back and waits for the agent's own model: busy is not used up (D61).
+11. **Used-up models are tried again.** When the daily count says a model is used up, the next call tries it once anyway, then once every 15 minutes (`RECHECK_USED_UP_S`). Groq's 429 for a used-up model costs nothing, and a success brings the count back in step through the headers.
 
 ## Other free services
 

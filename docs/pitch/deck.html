@@ -85,12 +85,12 @@ h1 { font-size: 92px; line-height: 1.04; }
 /* stats */
 .stat b { display: block; font: 600 96px/1 "Geist", sans-serif; color: var(--lamp); letter-spacing: -.02em; }
 .stat span { display: block; color: var(--muted); font-size: 24px; margin-top: 14px; max-width: 380px; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; margin-top: 56px; }
-table { width: 100%; border-collapse: collapse; margin-top: 52px; font-size: 23px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; margin-top: 40px; }
+table { width: 100%; border-collapse: collapse; margin-top: 44px; font-size: 21px; }
 th { text-align: left; color: var(--subtle); font-weight: 500; font-size: 19px; letter-spacing: .08em; text-transform: uppercase; padding: 0 16px 12px 0; border-bottom: 1px solid var(--hair); }
-td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--hair); color: var(--fg); }
+td { padding: 7px 16px 7px 0; border-bottom: 1px solid var(--hair); color: var(--fg); }
 td:nth-child(2), td:nth-child(3) { color: var(--muted); white-space: nowrap; }
-td.score { font: 600 24px "Geist Mono", monospace; color: var(--lamp); text-align: right; }
+td.score { font: 600 22px "Geist Mono", monospace; color: var(--lamp); text-align: right; }
 th:last-child { text-align: right; }
 .caption { color: var(--subtle); font-size: 21px; margin-top: 22px; }
 
@@ -204,16 +204,16 @@ th:last-child { text-align: right; }
 <section data-n="8" class="slide">
     <h2>Results so far</h2>
     <div class="stats">
-      <div class="stat"><b>0.84</b><span>average judge score over 5 reports (pass mark 0.75)</span></div>
+      <div class="stat"><b>0.85</b><span>average judge score over 9 reports (pass mark 0.75)</span></div>
       <div class="stat"><b>100%</b><span>citation markers that point to a stored source</span></div>
       <div class="stat"><b>19</b><span>LLM calls per Quick report</span></div>
       <div class="stat"><b>4.6 min</b><span>per Quick report, without the human pauses</span></div>
     </div>
     <table>
       <thead><tr><th>Question</th><th>Type</th><th>Depth</th><th>Judge</th></tr></thead>
-      <tbody><tr><td>What is the impact of AI tutors on student learning in Pakistan?</td><td>regional</td><td>quick</td><td class="score">0.82</td></tr><tr><td>What has mobile money done for financial inclusion in South Asia?</td><td>regional</td><td>standard</td><td class="score">0.75</td></tr><tr><td>How effective are heat pumps in cold climates?</td><td>technical</td><td>quick</td><td class="score">0.84</td></tr><tr><td>Does a four-day work week improve employee wellbeing and productivity?</td><td>fact check</td><td>quick</td><td class="score">0.85</td></tr><tr><td>What does research say about AI tutors and student learning?</td><td>recent</td><td>quick</td><td class="score">0.95</td></tr></tbody>
+      <tbody><tr><td>What is the impact of AI tutors on student learning in Pakistan?</td><td>regional</td><td>quick</td><td class="score">0.82</td></tr><tr><td>How is solar net metering changing electricity costs for households in Pakistan?</td><td>regional</td><td>quick</td><td class="score">0.86</td></tr><tr><td>What has mobile money done for financial inclusion in South Asia?</td><td>regional</td><td>standard</td><td class="score">0.75</td></tr><tr><td>How effective are heat pumps in cold climates?</td><td>technical</td><td>quick</td><td class="score">0.84</td></tr><tr><td>How does retrieval-augmented generation reduce hallucinations in language models?</td><td>technical</td><td>quick</td><td class="score">0.86</td></tr><tr><td>RAG vs fine-tuning: which is better for adding company knowledge to a language model?</td><td>comparison</td><td>quick</td><td class="score">0.89</td></tr><tr><td>Does a four-day work week improve employee wellbeing and productivity?</td><td>fact check</td><td>quick</td><td class="score">0.85</td></tr><tr><td>Is it true that we only use 10 percent of our brains?</td><td>fact check</td><td>quick</td><td class="score">0.87</td></tr><tr><td>What does research say about AI tutors and student learning?</td><td>recent</td><td>quick</td><td class="score">0.95</td></tr></tbody>
     </table>
-    <p class="caption">Judge: gpt-oss-120b, scoring factual accuracy, citation accuracy, completeness, source quality and tool efficiency. 5 of the 20 eval questions so far; free quota allows about 5 runs a day.</p>
+    <p class="caption">Judge: gpt-oss-120b, scoring factual accuracy, citation accuracy, completeness, source quality and tool efficiency. 9 of the 20 eval questions so far; free quota allows about 5 Quick runs a day.</p>
   </section>
 <section data-n="9" class="slide">
     <h2>What comes next</h2>

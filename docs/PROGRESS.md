@@ -2,6 +2,14 @@
 
 Newest note on top. Each note: what's done, what was tested, what's next, problems, real Groq calls.
 
+## 2026-12-22 · After Phase 5 (model capacity, more evals)
+
+- **Done:** the app now uses Groq's own request counts (read from response headers through the Groq SDK, which replaced langchain-groq), falls back through every tier, retries a used-up model now and then, and waits for a busy model when every fallback fails (D60, D61). The deck merges all result files. Only three models on the key suit the agents, so capacity comes from using them fully.
+- **Tested:** 214 backend tests, including mocked tests of the real Groq client (respx). Real: one service call moved gpt-oss-20b from the app's "100 of 100 used" to Groq's 85; 4 new eval questions all pass (e02 0.86, e06 0.86, e09 0.89, e14 0.87), so 9 of 20 are judged, average 0.855. Citation accuracy on the four is 0.85 to 0.90, after D59.
+- **Next:** the other 11 eval questions and a Deep run for replay, a few runs a day; deploy, video, rehearsal and the "Team and ask" slide are the owner's.
+- **Problems:** the first try of the new client missed an `await` and 4 runs failed at their first call (4 requests); fixed with client tests. One e14 run failed when gpt-oss-120b hit its 200K tokens/day limit while Qwen was only busy, which led to D61 (unit-tested; the retry run did not need it).
+- **Real Groq calls:** about 95 (4 finished runs 76, 4 judgements, the failed e14 run, 4 failed first calls, 4 checks). Tavily: 8 credits today.
+
 ## 2026-12-21 · Phase 5 (quality and pitch) · gate met except the rehearsal (owner)
 
 - **Done:** 20-question eval set, LLM judge and HTTP eval runner that reuses stored runs; fixes from the evals (duplicate papers merge, low-trust domains dropped, Planner covers gaps and cost, accented names in PDFs, exports off the event loop, runner retries); demo-run seeding for hosts that wipe the disk; API and web Dockerfiles, docker-compose, `docs/DEPLOY.md`; README with screenshots; 3 sample PDFs; 9-slide HTML pitch deck (`docs/pitch/deck.html`). D52 to D58.

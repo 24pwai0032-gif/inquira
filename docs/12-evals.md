@@ -53,27 +53,31 @@ Groq requests and each judgement one large-model request, so the full set takes 
 free quota. Results merge into `evals/results/<date>.json` by question and depth, and the runner
 prints a table.
 
-## Results so far (2026-12-21)
+## Results so far (2026-12-21 and 22)
 
-5 of the 20 questions are judged; the rest need more days of free quota. The runner writes the
+9 of the 20 questions are judged; the rest need more days of free quota. The runner writes the
 full results, with the judge's reason for each score, to `backend/evals/results/` (kept local, not
 committed).
 
 | id | type | depth | fact | cite | comp | srcq | eff | mean | calls | secs |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | e01 | regional | quick | 0.85 | 0.70 | 0.90 | 0.75 | 0.90 | 0.820 | 14 | 484 |
+| e02 | regional | quick | 0.90 | 0.85 | 1.00 | 0.80 | 0.75 | 0.860 | 26 | 280 |
 | e03 | regional | standard | 0.75 | 0.85 | 0.60 | 0.75 | 0.80 | 0.750 | 29 | 734 |
 | e05 | technical | quick | 0.85 | 0.80 | 0.90 | 0.75 | 0.90 | 0.840 | 16 | 211 |
+| e06 | technical | quick | 0.85 | 0.90 | 0.95 | 0.70 | 0.90 | 0.860 | 17 | 320 |
+| e09 | comparison | quick | 0.90 | 0.90 | 1.00 | 0.75 | 0.90 | 0.890 | 14 | 300 |
 | e13 | fact_check | quick | 0.85 | 0.80 | 0.90 | 0.88 | 0.83 | 0.852 | 24 | 197 |
+| e14 | fact_check | quick | 0.90 | 0.90 | 0.90 | 0.75 | 0.90 | 0.870 | 19 | 202 |
 | e17 | recent | quick | 0.95 | 0.95 | 0.95 | 0.95 | 0.95 | 0.950 | 22 | 204 |
 
-Average 0.842 (gate 0.75), all 5 pass, 100% of citation markers point to stored sources.
+Average 0.855 (gate 0.75), all 9 pass, 100% of citation markers point to stored sources.
 
 What changed after the baseline: the two weakest reports (e01 at 0.760, e03 at 0.750) lost most
 on completeness (cost and rural users missing) and source quality (LinkedIn and blogs kept). Fixes:
 duplicate papers merge (D53), low-trust domains are dropped (D54), and the Planner now covers who
 gains, who is left out and cost (D57). A fresh run of e01 went from 0.760 to 0.820, completeness
-from 0.60 to 0.90; citation accuracy fell from 0.90 to 0.70, which is the next thing to look at.
+from 0.60 to 0.90; citation accuracy fell from 0.90 to 0.70, because the Citation Agent left an unsupported fact in place (fixed by D59). The four reports judged after that fix score 0.85 to 0.90 on citation accuracy.
 e03 was not re-run (the medium model's daily quota was used up). Caveats: one judge model, one
 run per question, and e17's uniform 0.95 suggests the judge is generous on easy questions.
 

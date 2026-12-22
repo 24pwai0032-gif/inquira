@@ -6,11 +6,14 @@ import pytest
 from pydantic import BaseModel
 
 from app.services.llm import (
+    RECHECK_USED_UP_S,
     LLMCallFailed,
+    LLMResponse,
     OutputRejected,
     RateLimited,
     SchemaUnsupported,
     TransientError,
+    rate_limit_requests,
 )
 from tests.fakes import FakeClock, ScriptedLLMClient, make_services, make_settings, reply
 
@@ -129,21 +132,92 @@ async def test_transient_errors_back_off_and_retry(setup) -> None:
     assert clock.sleeps and clock.sleeps[0] == 2.0
 
 
-async def test_daily_quota_used_goes_straight_to_fallback(setup) -> None:
-    llm, client, _, services = await setup(reply(GOOD), rpd_large=5)
+async def test_used_up_model_is_tried_once_then_skipped(setup) -> None:
+    llm, client, _, services = await setup(refused(), reply(GOOD), reply(GOOD), rpd_large=5)
     await services.deps.usage.record("openai/gpt-oss-120b", requests=5)
-    result = await ask(llm)
-    assert [r.model for r in client.requests] == ["openai/gpt-oss-20b"]
+    result = await ask(llm)  # one try: Groq may have refilled it, and a refusal costs nothing
     assert result.model == "openai/gpt-oss-20b"
+    await ask(llm, user="again")  # within the recheck window: no request to the used-up model
+    assert [r.model for r in client.requests] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-20b",
+    ]
 
 
-async def test_both_tiers_exhausted_fails_clearly(setup) -> None:
-    llm, client, _, services = await setup(rpd_large=1, rpd_medium=1)
-    await services.deps.usage.record("openai/gpt-oss-120b")
-    await services.deps.usage.record("openai/gpt-oss-20b")
+def refused() -> RateLimited:
+    """What Groq answers when a model's daily requests really are used up."""
+    return RateLimited("Limit 100, Used 100 (requests per day)", retry_after=800)
+
+
+async def test_every_tier_exhausted_fails_clearly(setup) -> None:
+    llm, client, _, services = await setup(
+        refused(), refused(), refused(), rpd_large=1, rpd_medium=1, rpd_small=1
+    )
+    for model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"):
+        await services.deps.usage.record(model)
     with pytest.raises(LLMCallFailed, match="No model could serve"):
         await ask(llm)
-    assert client.requests == []
+    with pytest.raises(LLMCallFailed, match="No model could serve"):
+        await ask(llm, user="again")  # within the recheck window: no requests at all
+    assert [r.model for r in client.requests] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3.8-27b",
+    ]
+
+
+async def test_large_work_reaches_the_small_model_when_two_tiers_are_used_up(setup) -> None:
+    llm, client, _, services = await setup(
+        refused(), refused(), reply(GOOD), rpd_large=1, rpd_medium=1
+    )
+    await services.deps.usage.record("openai/gpt-oss-120b")
+    await services.deps.usage.record("openai/gpt-oss-20b")
+    result = await ask(llm)  # planner: large tier
+    assert result.model == "qwen/qwen3.8-27b"
+
+
+async def test_medium_work_uses_the_large_model_only_as_the_last_resort(setup) -> None:
+    llm, client, _, services = await setup(
+        refused(), refused(), reply(GOOD), rpd_medium=1, rpd_small=1
+    )
+    await services.deps.usage.record("openai/gpt-oss-20b")
+    await services.deps.usage.record("qwen/qwen3.8-27b")
+    result = await ask(llm, agent="supervisor")  # medium tier
+    assert [r.model for r in client.requests][-1] == result.model == "openai/gpt-oss-120b"
+
+
+async def test_groqs_remaining_requests_replace_our_count(setup) -> None:
+    synced = LLMResponse('{"text": "ok", "score": 0.5}', 50, 50, 100, 17)
+    llm, client, _, services = await setup(synced)
+    await services.deps.usage.record("openai/gpt-oss-120b", requests=40)
+    await ask(llm)
+    assert (await services.deps.usage.today("openai/gpt-oss-120b")).requests == 83
+
+
+async def test_a_used_up_model_is_tried_again_after_a_while(setup) -> None:
+    llm, client, clock, services = await setup(
+        refused(), reply(GOOD), reply(GOOD), reply(GOOD), cache=False, rpd_large=5
+    )
+    await services.deps.usage.record("openai/gpt-oss-120b", requests=5)
+    await ask(llm)  # tried, refused, served by the fallback
+    await ask(llm)  # within the recheck window: skipped
+    clock.now += RECHECK_USED_UP_S
+    await ask(llm)  # Groq may have refilled it: try it again
+    assert [r.model for r in client.requests] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
+    ]
+
+
+def test_rate_limit_headers_are_read_when_present() -> None:
+    headers = {"x-ratelimit-limit-requests": "100", "x-ratelimit-remaining-requests": "17"}
+    assert rate_limit_requests(headers) == (100, 17)
+    assert rate_limit_requests({}) == (None, None)
+    assert rate_limit_requests({"x-ratelimit-limit-requests": "lots"}) == (None, None)
+    assert rate_limit_requests(None) == (None, None)
 
 
 async def test_schema_unsupported_switches_model_to_json_object(setup) -> None:
@@ -263,6 +337,25 @@ async def test_no_spill_when_the_fallback_is_busy_too(setup) -> None:
     await ask(llm, agent="clarifier", user="b")  # medium model now busy too
     await ask(llm, agent="planner", user="c")
     assert [r.model for r in client.requests][-1] == "openai/gpt-oss-120b"
+    assert sum(clock.sleeps) == pytest.approx(60.0, abs=0.2)
+
+
+async def test_a_busy_model_is_waited_for_when_every_fallback_fails(setup) -> None:
+    llm, client, clock, services = await setup(
+        reply(GOOD), refused(), refused(), reply(GOOD), rpm_large=1, cache=False
+    )
+    await ask(llm, user="first")  # the large model is now busy for a minute
+    # the medium model looks free but refuses (as a tokens-per-day 429 does); small is used up
+    await services.deps.usage.record("qwen/qwen3.8-27b", requests=100)
+    second = await ask(llm, user="second")
+    assert [r.model for r in client.requests] == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-120b",
+    ]
+    assert second.model == "openai/gpt-oss-120b"
+    assert any("Waited for openai/gpt-oss-120b" in w for w in second.warnings)
     assert sum(clock.sleeps) == pytest.approx(60.0, abs=0.2)
 
 

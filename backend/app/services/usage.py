@@ -46,6 +46,18 @@ class UsageTracker:
             await session.exec(stmt)
             await session.commit()
 
+    async def set_requests(self, model: str, requests: int, *, day: date | None = None) -> None:
+        """Overwrite the request count with the provider's own figure (D60)."""
+        stmt = insert(ModelUsage).values(
+            model=model, date=day or utc_today(), requests=requests, tokens=0
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["model", "date"], set_={"requests": stmt.excluded.requests}
+        )
+        async with self._sessions() as session:
+            await session.exec(stmt)
+            await session.commit()
+
     async def today(self, model: str, *, day: date | None = None) -> DayUsage:
         async with self._sessions() as session:
             row = await session.get(ModelUsage, (model, day or utc_today()))

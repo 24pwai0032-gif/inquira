@@ -32,7 +32,13 @@ AGENT_TIER: dict[str, Tier] = {
     "judge": "large",
 }
 
-FALLBACK_TIER: dict[Tier, Tier] = {"large": "medium", "medium": "small", "small": "medium"}
+# Where a call goes when the agent's own model cannot serve it, in order (D60). Medium and small
+# work reaches the large model only as a last resort: the Writer and Reviewer need its requests.
+FALLBACK_TIERS: dict[Tier, tuple[Tier, ...]] = {
+    "large": ("medium", "small"),
+    "medium": ("small", "large"),
+    "small": ("medium", "large"),
+}
 
 Depth = Literal["quick", "standard", "deep"]
 

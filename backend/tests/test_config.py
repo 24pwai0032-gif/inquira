@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import AGENT_TIER, BACKEND_DIR, FALLBACK_TIER, TIERS, Settings
+from app.core.config import AGENT_TIER, BACKEND_DIR, FALLBACK_TIERS, TIERS, Settings
 
 ENV_EXAMPLE = BACKEND_DIR / ".env.example"
 SPEC_AGENTS = {
@@ -93,10 +93,12 @@ def test_agent_tier_covers_every_agent() -> None:
     assert set(AGENT_TIER.values()) <= set(TIERS)
 
 
-def test_fallback_tier_points_to_another_tier() -> None:
-    assert set(FALLBACK_TIER) == set(TIERS)
-    for tier, fallback in FALLBACK_TIER.items():
-        assert fallback != tier
+def test_every_tier_falls_back_to_both_other_tiers_large_last() -> None:
+    assert set(FALLBACK_TIERS) == set(TIERS)
+    for tier, chain in FALLBACK_TIERS.items():
+        assert set(chain) == set(TIERS) - {tier} and len(chain) == 2
+        if tier != "large":
+            assert chain[-1] == "large"
 
 
 def test_empty_model_gives_clear_error(settings: Settings) -> None:

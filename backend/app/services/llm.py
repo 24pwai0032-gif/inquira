@@ -29,7 +29,7 @@ from app.core.config import (
     AGENT_TEMPERATURE,
     DEFAULT_MAX_OUTPUT_TOKENS,
     DEFAULT_TEMPERATURE,
-    FALLBACK_TIER,
+    FALLBACK_TIERS,
     RATE_LIMIT_RETRIES,
     SPILL_OVER_WAIT_S,
     Settings,
@@ -46,6 +46,9 @@ Sleep = Callable[[float], Any]
 
 # A 429 asking us to wait longer than this means the daily budget is gone: switch models.
 MAX_RETRY_AFTER_S = 60.0
+# Groq refills each model's daily requests through the day, not at midnight (D60). When the count
+# says a model is used up, it is tried again after this long; a refused call costs nothing.
+RECHECK_USED_UP_S = 900.0
 # Room left in tokens/min after the prompt, so the request never exceeds TPM.
 TPM_SAFETY_MARGIN = 200
 OTPM_SAFETY_MARGIN = 100
@@ -156,6 +159,9 @@ class LLMResponse:
     content: str
     input_tokens: int = 0
     output_tokens: int = 0
+    # from Groq's x-ratelimit-*-requests headers: the daily allowance and what is left of it
+    requests_limit: int | None = None
+    requests_remaining: int | None = None
 
     @property
     def total_tokens(self) -> int:
@@ -167,34 +173,37 @@ class LLMClient(Protocol):
 
 
 class GroqClient:
-    """Real client through langchain-groq. The SDK's own retries are off: LLMService owns them."""
+    """Real client: the Groq SDK, with its own retries off (LLMService owns them). Raw responses
+    carry the rate-limit headers that keep the daily counts in step with Groq's (D60)."""
 
     def __init__(self, api_key: str, *, timeout: float = 90.0) -> None:
         self._api_key = api_key
         self._timeout = timeout
-        self._models: dict[str, Any] = {}
+        self._client: Any = None
 
-    def _chat(self, model: str) -> Any:
-        if model not in self._models:
-            from langchain_groq import ChatGroq
+    def _sdk(self) -> Any:
+        if self._client is None:
+            import groq
 
-            self._models[model] = ChatGroq(
-                model=model, api_key=self._api_key, max_retries=0, timeout=self._timeout
+            self._client = groq.AsyncGroq(
+                api_key=self._api_key, max_retries=0, timeout=self._timeout
             )
-        return self._models[model]
+        return self._client
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         import groq
 
         kwargs: dict[str, Any] = {
+            "model": request.model,
+            "messages": request.messages,
             "response_format": request.response_format,
-            "max_tokens": request.max_tokens,
+            "max_completion_tokens": request.max_tokens,
             "temperature": request.temperature,
         }
         if request.reasoning_effort:
             kwargs["reasoning_effort"] = request.reasoning_effort
         try:
-            msg = await self._chat(request.model).ainvoke(request.messages, **kwargs)
+            raw = await self._sdk().chat.completions.with_raw_response.create(**kwargs)
         except groq.RateLimitError as exc:
             raise RateLimited(provider_message(exc), _retry_after(exc.response.headers)) from exc
         except groq.BadRequestError as exc:
@@ -214,9 +223,29 @@ class GroqClient:
         except (groq.APIConnectionError, groq.APITimeoutError) as exc:
             raise TransientError(str(exc)) from exc
 
-        usage = getattr(msg, "usage_metadata", None) or {}
-        content = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
-        return LLMResponse(content, usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+        completion = await raw.parse()
+        usage = completion.usage
+        limit, remaining = rate_limit_requests(raw.headers)
+        return LLMResponse(
+            completion.choices[0].message.content or "",
+            usage.prompt_tokens if usage else 0,
+            usage.completion_tokens if usage else 0,
+            requests_limit=limit,
+            requests_remaining=remaining,
+        )
+
+
+def rate_limit_requests(headers: Any) -> tuple[int | None, int | None]:
+    """(daily request limit, requests left) from Groq's response headers, when present."""
+
+    def number(name: str) -> int | None:
+        value = headers.get(name) if headers is not None else None
+        try:
+            return int(value) if value is not None else None
+        except ValueError:
+            return None
+
+    return number("x-ratelimit-limit-requests"), number("x-ratelimit-remaining-requests")
 
 
 def _retry_after(headers: Any) -> float | None:
@@ -382,6 +411,7 @@ class LLMService:
         self._sleep = sleep
         self._limiters: dict[str, SlidingWindowLimiter] = {}
         self._modes: dict[str, Mode] = {}
+        self._recheck_at: dict[str, float] = {}  # model -> when to try a used-up model again
 
     # -- public
 
@@ -488,18 +518,19 @@ class LLMService:
         warnings: list[str],
     ) -> tuple[LLMResponse, str]:
         errors: list[str] = []
-        routes = (tier, FALLBACK_TIER[tier])
+        routes = (tier, *FALLBACK_TIERS[tier])
+        spilled: Tier | None = None  # the agent's own tier, when it was only busy
         for i, route in enumerate(routes):
             model = self.settings.model_for_tier(route)
             limits = self.settings.limits_for_tier(route)
-            today = await self.usage.today(model)
-            if today.requests >= limits.rpd:
+            if not await self._has_requests(model, limits.rpd):
                 errors.append(f"{model} used all {limits.rpd} requests for today")
                 continue
             if i == 0 and await self._should_spill(
-                model, route, routes[1], messages, schema, max_out, temperature
+                model, route, routes[1:], messages, schema, max_out, temperature
             ):
                 errors.append(f"{model} is busy for more than {SPILL_OVER_WAIT_S:.0f}s")
+                spilled = route
                 continue
             try:
                 response = await self._call_model(
@@ -513,7 +544,34 @@ class LLMService:
                 warnings.append(note)
                 emit("warning", message=note)
             return response, model
+        if spilled is not None:
+            # Busy is not used up: when every fallback failed, wait for the agent's own model (D61)
+            model = self.settings.model_for_tier(spilled)
+            try:
+                response = await self._call_model(
+                    model, spilled, messages, schema, max_out, temperature
+                )
+            except RouteFailed as exc:
+                errors.append(str(exc))
+            else:
+                note = f"Waited for {model}: no other model could take the call"
+                warnings.append(note)
+                emit("warning", message=note)
+                return response, model
         raise LLMCallFailed("No model could serve the request: " + "; ".join(errors))
+
+    async def _has_requests(self, model: str, rpd: int) -> bool:
+        """False while the daily count says the model is used up, except for one try at once and
+        then one every RECHECK_USED_UP_S: Groq refills through the day, and its 429 costs
+        nothing (D60). A success brings the count back in step through the response headers."""
+        if (await self.usage.today(model)).requests < rpd:
+            self._recheck_at.pop(model, None)
+            return True
+        now = self._clock()
+        if now < self._recheck_at.get(model, now):
+            return False
+        self._recheck_at[model] = now + RECHECK_USED_UP_S
+        return True
 
     def _request(
         self,
@@ -572,13 +630,14 @@ class LLMService:
         self,
         model: str,
         tier: Tier,
-        fallback_tier: Tier,
+        fallbacks: tuple[Tier, ...],
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         max_out: int,
         temperature: float,
     ) -> bool:
-        """True when the agent's model would make it wait long and the fallback is much sooner."""
+        """True when the agent's model would make it wait long and the first fallback with
+        requests left is free much sooner."""
         try:
             request, prompt_est = self._fit(model, tier, messages, schema, max_out, temperature)
         except LLMCallFailed:
@@ -587,9 +646,12 @@ class LLMService:
         wait = self.limiter(model, tier).wait_needed(prompt_est + request.max_tokens, out)
         if wait <= SPILL_OVER_WAIT_S:
             return False
-        fb_model = self.settings.model_for_tier(fallback_tier)
-        fb_limits = self.settings.limits_for_tier(fallback_tier)
-        if (await self.usage.today(fb_model)).requests >= fb_limits.rpd:
+        for fallback_tier in fallbacks:
+            fb_model = self.settings.model_for_tier(fallback_tier)
+            fb_limits = self.settings.limits_for_tier(fallback_tier)
+            if (await self.usage.today(fb_model)).requests < fb_limits.rpd:
+                break
+        else:
             return False
         try:
             fb_request, fb_est = self._fit(
@@ -670,6 +732,10 @@ class LLMService:
                 raise
             limiter.settle(reservation, response.total_tokens, response.output_tokens)
             await self.usage.record(model, tokens=response.total_tokens)
+            if response.requests_limit and response.requests_remaining is not None:
+                # Groq's own count beats ours: it refills through the day (D60)
+                used = max(0, response.requests_limit - response.requests_remaining)
+                await self.usage.set_requests(model, used)
             return response
 
 

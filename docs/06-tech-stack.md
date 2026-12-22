@@ -7,7 +7,7 @@ Python and LangGraph on the backend, Next.js on the frontend, connected by a RES
 | Purpose | Package | Why |
 | --- | --- | --- |
 | Agent orchestration | `langgraph`, `langgraph-checkpoint-sqlite` | State graph, `Send` fan-out, conditional loops, `interrupt()` for human steps, SQLite checkpoints |
-| LLM | `langchain-groq`, `langchain-core` | Groq free tier, structured output |
+| LLM | `groq` SDK, `langchain-core` | Groq free tier, structured output. The SDK is called directly (it is what langchain-groq wraps) so each response's rate-limit headers can keep the daily counts in step with Groq's (D60) |
 | API | `fastapi`, `uvicorn[standard]` | Async API, auto docs at `/docs` |
 | Live stream | `sse-starlette` | SSE responses |
 | Validation and settings | `pydantic`, `pydantic-settings` | Agent schemas, `.env` config |
