@@ -120,3 +120,7 @@ docs/       the spec (01 to 15), decisions, progress, API reference, diagrams, d
 ## Docs
 
 The spec is in [`docs/`](docs/), numbered in reading order. Start with [`docs/01-overview.md`](docs/01-overview.md) and [`docs/03-architecture.md`](docs/03-architecture.md). Choices made while building are in [`docs/DECISIONS.md`](docs/DECISIONS.md), progress notes in [`docs/PROGRESS.md`](docs/PROGRESS.md), and the API reference in [`docs/api/`](docs/api/README.md).
+
+## Presentation
+
+A 12-slide presentation by Ali Paracha, with speaker notes: [PowerPoint](docs/pitch/inquira-presentation-ali-paracha.pptx) (editable, opens in PowerPoint or Google Slides) and [PDF](docs/pitch/inquira-presentation-ali-paracha.pdf) (for presenting from any browser). The five-minute demo script is in [`docs/14-pitch.md`](docs/14-pitch.md).
